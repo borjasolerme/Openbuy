@@ -84,7 +84,7 @@ function log(storeId: string): Attempt[] {
 function seed(storeId: string, entries: Attempt[]) {
   const random = mulberry32(hash(storeId));
   const now = Date.now();
-  const times = Array.from({ length: SEED_COUNT }, () => now - random() * SEED_WINDOW_MS).sort((a, b) => a - b);
+  const times = Array.from({ length: SEED_COUNT }, () => Math.round(now - random() * SEED_WINDOW_MS)).sort((a, b) => a - b);
   for (const at of times) {
     entries.push({ ...simulate(storeId, random, at), id: `att_${(++state.counter).toString(36)}seed` });
   }

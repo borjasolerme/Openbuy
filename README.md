@@ -204,12 +204,14 @@ Routes of the demo app:
 | -------------------- | --------- | -------------------------------------------------- |
 | `/`                  | Public    | Homepage: one hero, Sign up / Try the demo         |
 | `/login`, `/signup`  | Public    | Auth forms; the login page shows the demo account  |
-| `/dashboard`         | Signed in | Log of every attempt (globe TODO)                  |
+| `/dashboard`         | Signed in | 3D globe + log of the store's attempts, live       |
 | `/store`             | Signed in | Demo store, with what the rules do with each price |
 | `/bank`              | Signed in | Bank page on the phone (Yes / No)                  |
 | `/design-system`     | Signed in | Design system showcase (`noindex`)                 |
 | `/api/products`      | Public    | `GET`: catalogue (browse stage)                    |
 | `/api/checkout`      | Public    | `POST`: checkout stub, answers `501` for now       |
+| `/api/stores/[id]/attempts`        | Public | `GET`: latest attempts of a store (`?limit=`)  |
+| `/api/stores/[id]/attempts/stream` | Public | `GET`: new attempts, Server-Sent Events        |
 
 **Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
 homepage and the login page, where "Log in with the demo account" signs in with
@@ -242,6 +244,7 @@ demo/                           Next.js app
     (app)/                      signed-in pages: layout with the guard and app header
       dashboard/, store/, bank/, design-system/
     api/products/, api/checkout/
+    api/stores/[storeId]/attempts/  attempt log (GET) and live stream (SSE)
   src/styles/
     tokens.stylex.ts            all tokens, light by default and dark via prefers-color-scheme
     themes.ts                   explicit light and dark themes for the toggle
@@ -252,9 +255,15 @@ demo/                           Next.js app
     showcase/                   SiteHeader and the pieces of /design-system
     demo/                       DemoPage shell for the signed-in pages
     auth/                       login/signup forms, demo account, route guard
+    dashboard/                  StoreDashboard, Globe (React) and globeScene (three.js)
   src/lib/
     products.ts                 catalogue: one product per rule outcome
     auth.ts                     demo auth (localStorage, PBKDF2) + DEMO_ACCOUNT, NOT production-safe
+    stores.ts                   the signed-in person's store (demo account → demo store)
+    attempts.ts                 Attempt type and labels (client-safe)
+    attempts.server.ts          in-memory log per store, recordAttempt(), subscribe(), simulator
+  public/globe/                 countries.png + countries.json for the globe (generated)
+  scripts/build-globe-map.mjs   builds public/globe/ from Natural Earth countries
 demo/agent/                     demo AI agent built with Mastra
   src/agent.ts                  agent + tools (list-products, checkout); signing TODO
   src/cli.ts                    npm run agent -- "<what to buy>"
@@ -262,6 +271,47 @@ demo/agent/                     demo AI agent built with Mastra
 
 The SDK uses only web-standard `Request` and `Response`, so it isn't tied to
 Next.js: the same code can run in Hono, Bun or Express.
+
+## Dashboard globe
+
+`/dashboard` shows every attempt on the signed-in person's store on a 3D globe
+(three.js), with an arc from where the agent's request came from to the store,
+colored by result (paid, needs OK, blocked, rejected), plus 24-hour totals and
+the latest attempts. It updates live over Server-Sent Events.
+
+How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
+
+- **Three layers:** a semi-transparent ocean sphere with a fresnel rim and a
+  halo, twinkling land dots, and animated arcs with landing rings.
+- **Dot placement:** a Fibonacci (sunflower) spiral via `setFromSphericalCoords`,
+  so dots don't bunch up at the poles.
+- **Country mapping:** `public/globe/countries.png` encodes a country id in each
+  land pixel (`id = R * 256 + G`, `B = 255` marks land). The scene reads it with
+  `getImageData`, tags every dot with its country, and animates countries as a
+  group: those with attempts glow, and pulse when a new one arrives.
+- **Performance:** renders with `setAnimationLoop` only while the globe is on
+  screen and the tab is visible, antialias off and pixel ratio capped at 2,
+  resizes batched per frame. three.js loads in its own chunk, only on the
+  dashboard. Reduced motion turns off rotation and arc animation.
+- **Theme:** colors come from design tokens (read from hidden swatches), so the
+  globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
+
+**Data.** There's no database yet: attempts live in memory in the server
+process (`attempts.server.ts`) and reset on restart. The demo account runs the
+demo store, whose attempts are **simulated** (labelled "Simulated data") by a
+generator that follows the same rules as `@openbuy/merchant` and only runs
+while someone watches. Other accounts get their own empty store. When
+`/api/checkout` evaluates real requests, it should call `recordAttempt()` and
+the globe picks them up live. The store API doesn't check who is asking
+(demo auth is client-side), so a real backend must authorize it.
+
+To regenerate the country map (Natural Earth, public domain):
+
+```sh
+cd demo
+curl -sLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson
+node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
+```
 
 ## Design system
 
@@ -386,5 +436,6 @@ before shipping.
 | Web Bot Auth signing / verify     | TODO                                        |
 | Payments (OBP, Stripe)            | TODO                                        |
 | Signed receipt                    | TODO                                        |
-| `/bank` page, dashboard           | Placeholders styled with the design system  |
+| Dashboard (3D globe, live log)    | Done, on simulated attempts for the demo store |
+| `/bank` page                      | Placeholder styled with the design system   |
 | Mastra agent                      | Lists products and calls checkout, unsigned |
