@@ -157,7 +157,18 @@ createOpenbuy({
   applying; before the first successful read, `policy` (or the defaults) does.
 - **Reports** are sent after each decision and each approval answer, without
   waiting and without retries. They carry the agent's name, the stage, amount,
-  outcome, reason and policy version. Never a payment credential.
+  outcome, reason and policy version, plus what was bought and where the
+  request came from when you pass them (below). Never a payment credential.
+
+Two optional `evaluate` fields make the dashboard more useful:
+
+```ts
+openbuy.evaluate(request, {
+  amount: 34_000,
+  description: 'Noise-cancelling headphones', // shown in the activity log and on the globe
+  location: { country: 'US', city: 'San Francisco', lat: 37.77, lon: -122.42 }, // e.g. from your CDN's IP geolocation
+});
+```
 
 The account API is three calls, all with `Authorization: Bearer <api key>`:
 `GET /api/v1/policy`, `PUT /api/v1/policy` (the dashboard) and

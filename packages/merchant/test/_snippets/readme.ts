@@ -36,7 +36,12 @@ policyToCode(openbuy.policy);
 definePolicy(policyToInput(openbuy.policy));
 
 export async function POST(request: Request) {
-  const decision = await openbuy.evaluate(request, { amount: 34_000, ip: request.headers.get('x-forwarded-for') ?? undefined });
+  const decision = await openbuy.evaluate(request, {
+    amount: 34_000,
+    ip: request.headers.get('x-forwarded-for') ?? undefined,
+    description: 'Noise-cancelling headphones',
+    location: { country: 'US', city: 'San Francisco', lat: 37.77, lon: -122.42 },
+  });
   if (decision.outcome === 'reject') return rejectResponse(decision);
   if (decision.outcome === 'needs_approval') {
     const approval = await openbuy.requestApproval(decision);

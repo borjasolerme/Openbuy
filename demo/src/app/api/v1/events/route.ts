@@ -1,9 +1,10 @@
 import type { AccountEvent } from '@openbuy/merchant';
 import { connection } from 'next/server';
+import { recordOnGlobe } from '@/lib/globe-events';
 import { accountFromRequest, addEvent, errorResponse, listEvents, unauthorized } from '@/lib/platform';
 
 // Decisions and approvals reported by the account's stores (POST, from the SDK),
-// and read by the dashboard (GET).
+// read by the Activity tab (GET). Checkout decisions also go on the account's globe.
 export async function POST(request: Request) {
   const account = accountFromRequest(request);
   if (!account) return unauthorized();
@@ -12,6 +13,7 @@ export async function POST(request: Request) {
     return errorResponse(400, 'bad_event', 'Not a decision or approval event');
   }
   addEvent(account.id, event);
+  if (event.type === 'decision') recordOnGlobe(account, event);
   return new Response(null, { status: 204 });
 }
 
