@@ -3,67 +3,43 @@
 ![Openbuy dashboard: every purchase AI agents attempt in your store, live on a globe](docs/assets/dashboard.jpg)
 
 **Let AI agents buy in your store, within limits you set, with proof of every purchase.**
-Install one SDK on your checkout. It checks **which agent is buying**, decides **pay, ask the
-person, or block** from the guardrails you set in a dashboard, and signs **a receipt for every
-payment** that you can hand to your bank or Stripe if a charge is ever disputed.
+Install one SDK on your checkout. It checks which agent is buying, decides to pay, ask the person
+or block from the guardrails you set in a dashboard, and signs a receipt for every payment that you
+can hand to your bank or Stripe if a charge is disputed.
 
-**One SDK for every agent protocol.** Web Bot Auth, Visa's Trusted Agent Protocol, Mastercard
-Agent Pay, ACP, AP2 and UCP each answer one part of the question. Openbuy reads all of them into
-one decision, so you write your rules once.
+Web Bot Auth, Visa's Trusted Agent Protocol, Mastercard Agent Pay, ACP, AP2 and UCP each answer one
+part of the question. Openbuy reads all of them into one decision, so you write your rules once.
 
-**Your money never goes through us.** You charge with your own provider (your bank, Stripe), and
-the person approves with their own bank. Openbuy only decides, explains and keeps the proof.
+You charge with your own provider (your bank, Stripe), and the person approves with their own bank.
+Openbuy decides, explains and keeps the proof; the money never goes through it.
 
 ## Why it exists
 
-AI agents are starting to check out on people's behalf, and a store has no good answer yet to
-three questions:
+AI agents are starting to check out on people's behalf, and a store can't yet answer three
+questions:
 
 - **Is this a real agent, or a scraper pretending to be one?** Agent platforms now sign their
-  requests, but each in its own protocol.
-- **How much should it be allowed to spend without asking?** €28 of coffee is fine. €480 of gift
-  cards bought in a burst is not. Today it is all or nothing.
-- **What do you show the bank when the person says "I never bought that"?** A log line is not
-  evidence. A receipt signed at the moment of purchase is.
+  requests, each in its own protocol.
+- **How much can it spend without asking?** €28 of coffee is fine, €480 of gift cards bought in a
+  burst isn't, and today a store can only allow everything or nothing.
+- **What do you show the bank when the person says "I never bought that"?** You need a receipt
+  signed at the moment of purchase.
 
 Openbuy answers the three on your own server, in one call, before you charge.
 
 ## See it
 
-**The person asks their agent to buy.** Over the store's limit for paying at once, the person's
-bank asks them first. Nothing is charged until they say yes.
+The person asks their agent to buy. Above the store's limit for paying at once, the person's bank
+asks them first, and nothing is charged until they say yes. After the payment the agent gives them
+an order reference and a link to a receipt signed by the store.
 
 <p align="center">
   <img src="docs/assets/agent-approval.jpg" width="49%" alt="The shopping agent asks the person's bank to approve a €340 payment" />
   <img src="docs/assets/agent-paid.jpg" width="49%" alt="After the approval, the agent confirms the payment with an order reference and a receipt link" />
 </p>
 
-**The person gets a receipt they can use,** not a raw payment id: an order reference to quote to
-the store, and a receipt signed by the store, checked on the page.
-
-<p align="center">
-  <img src="docs/assets/receipt.jpg" width="80%" alt="Receipt page: Volt Electronics, €340, order reference, signature valid" />
-</p>
-
-**The store sees why every decision was made,** and sets its guardrails without a deploy.
-
-<p align="center">
-  <img src="docs/assets/payment-details.jpg" width="50%" alt="Payment details: verified agent, the reason, and every check that ran" />
-</p>
-<p align="center">
-  <img src="docs/assets/guardrails.jpg" width="90%" alt="Guardrails: pay at once up to €300, block above €500, monthly limit €1,000" />
-</p>
-
-**Optional: a decision model for the unclear cases.** Between "pay at once" and "blocked", a
-model can say how likely a purchase is to be abuse, so people are asked less for purchases that
-are plainly fine. It never overrules the guardrails.
-
-<p align="center">
-  <img src="docs/assets/decision-model.jpg" width="50%" alt="Settings: decision model Off, Advise or Decide, answered by Jev through OpenRouter" />
-</p>
-
-Every screenshot is the demo in this repo, with real sandbox payments: Stripe test mode and the
-Open Bank Project sandbox.
+The screenshots come from the demo in this repo, with real sandbox payments in Stripe test mode and
+the Open Bank Project sandbox.
 
 ## Quickstart
 
@@ -92,7 +68,7 @@ export async function POST(request: Request) {
 ```
 
 It uses only web-standard `Request` and `Response`, so it runs in Next.js, Hono, Bun or Express.
-No account? Pass your guardrails in code with `policy: definePolicy({ … })`. The full reference is
+Without an account, pass your guardrails in code with `policy: definePolicy({ … })`. The full reference is
 the [SDK README](packages/merchant/README.md).
 
 ## Try the demo
@@ -107,7 +83,7 @@ npm run dev                       # http://localhost:3000
 
 Log in with the demo account (`demo@openbuy.dev` / `openbuy-demo`, also on the login page). Then:
 
-1. Open **`/agent`** and ask the agent to buy something. It has a €1,000 wallet and four stores:
+1. Open `/agent` and ask the agent to buy something. It has a €1,000 wallet and four stores:
 
    | Store | Pays with | Over €300 |
    | ----- | --------- | --------- |
@@ -117,7 +93,7 @@ Log in with the demo account (`demo@openbuy.dev` / `openbuy-demo`, also on the l
    Try *"Buy coffee beans and a USB-C cable"* (paid at once), *"Buy the noise-cancelling
    headphones"* (€340: your bank asks you, the code is `123`) and *"Buy the mountain bike"*
    (€1,200, over the €500 limit: blocked, and the agent explains why).
-2. Open **`/dashboard`** next to it. Every attempt lands on the globe and in Activity, from your
+2. Open `/dashboard` next to it. Every attempt lands on the globe and in Activity, from your
    real location, and changes color when you answer the bank.
 3. Change a guardrail, ask the agent again, and watch the decision follow.
 
@@ -150,7 +126,7 @@ flowchart TB
     P0["The person asks their agent to buy<br/>and gives it a budget"]
     A1["AI agent<br/>sends the signed checkout request"]
 
-    subgraph MW["@openbuy/merchant#nbsp;—#nbsp;5#nbsp;checks#nbsp;on#nbsp;the#nbsp;store's#nbsp;server"]
+    subgraph MW["@openbuy/merchant:#nbsp;5#nbsp;checks#nbsp;on#nbsp;the#nbsp;store's#nbsp;server"]
         direction LR
         C1["1 · Rate limit"]
         C2["2 · Who are you?<br/>signature"]
@@ -211,16 +187,16 @@ with the reason and what every check found:
 | 4 | Rules | Pay at once, ask the person, or block, from your guardrails and any mandate the person signed (a mandate can only make limits stricter) |
 | 5 | Review | Optional. A decision model looks only at the purchases rule 4 would send to the person |
 
-**Checks 1 to 4 are deterministic:** no model and no randomness, so the same purchase always gets
-the same answer. Every case has a row in the SDK's [case table](packages/merchant/README.md#every-case)
+Checks 1 to 4 use no model and no randomness, so the same purchase always gets the same
+answer. Every case has a row in the SDK's [case table](packages/merchant/README.md#every-case)
 and a test.
 
-**The SDK never moves money and never talks to the person.** The store charges with its own
+The SDK never moves money and never talks to the person. The store charges with its own
 provider and asks the person its own way (a bank challenge, 3-D Secure). The SDK keeps the
 approval's state, counts the spend and signs the receipt.
 
-**Disputes are handled by the store, by hand.** From any payment in the dashboard the store
-downloads one JSON file, with the signed receipt, the public key that verifies it, and everything
+The store handles disputes by hand. From any payment in the dashboard it downloads one JSON
+file, with the signed receipt, the public key that verifies it, and everything
 logged for that purchase, and submits it to Stripe or its bank itself.
 
 ### What the agent is told
@@ -248,9 +224,9 @@ paid, who approved it, and a link to the receipt.
 
 Between "pay at once" and "blocked" is a band where the person is asked: with the default
 guardrails, €300 to €500. A store can put a decision model on that band. It uses
-**[Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev)**, TypeSafe's
+[Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev), TypeSafe's
 "System One" model, through [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions).
-Jev writes no text: given the facts of the checkout, it returns the probability that they show
+Jev writes no text. Given the facts of the checkout, it returns the probability that they show
 signs of abuse, fraud or a mistake.
 
 ```mermaid
@@ -264,13 +240,12 @@ flowchart LR
     M -->|"anything between,<br/>or no answer in time"| ASK["ask the person"]
 ```
 
-- **Three modes, in Settings.** *Off* (the default), *Advise* (the answer is shown on each payment,
+- Settings has three modes: *Off* (the default), *Advise* (the answer is shown on each payment and
   nothing changes) and *Decide*. The store needs no model key and no code change.
-- **The model reads, the store decides.** Fixed thresholds in the SDK turn the probability into
-  a verdict. The model can never change what the rules allowed or blocked (it is not even called),
+- Fixed thresholds in the SDK turn the probability into a verdict. The model can never change what the rules allowed or blocked (it is not even called),
   raise a limit, or approve an agent that sent no signature. If it is slow or fails, the person
   is asked.
-- **It never sees** a name, an email, an IP address or a payment credential.
+- It never sees a name, an email, an IP address or a payment credential.
 
 What `typesafe/jev-1.14` answered on hand-written checkouts in the grey band:
 
@@ -281,13 +256,13 @@ What `typesafe/jev-1.14` answered on hand-written checkouts in the grey band:
 | €480 of gift cards ×12, €480 already spent today | 80% | the person is asked |
 | €499 with no description, third purchase today | 93% | refused |
 
-A handful of cases, not an evaluation: run *Advise* on your own traffic before *Decide*. Details
-in the [SDK README](packages/merchant/README.md#review-a-decision-model-for-the-unclear-cases).
+These are four hand-written cases. Run *Advise* on your own traffic before switching to *Decide*.
+Details in the [SDK README](packages/merchant/README.md#review-a-decision-model-for-the-unclear-cases).
 
 ### Protocols
 
-The protocols answer different questions, so they combine instead of competing: one says who the
-agent is, another what the person authorized, another how the checkout is done.
+Each protocol answers a different question: who the agent is, what the person authorized, or how
+the checkout is done. One request can carry several.
 
 | Protocol | By | Answers | In the SDK |
 | -------- | -- | ------- | ---------- |
@@ -308,9 +283,10 @@ is in its [known gaps](packages/merchant/README.md#known-gaps).
 | SDK: the five checks, approvals, guidance, confirmation, signed receipts | Done, tested |
 | SDK: guardrails from the dashboard, changed without a deploy | Done, tested |
 | SDK: Web Bot Auth, Visa TAP, Mastercard (Ed25519) | Done, tested against our own signing agent |
-| SDK: ECDSA and RSA keys, UCP signatures, AP2 chain verification | Implemented; their tests are being added |
-| SDK: decision model (Jev) | Done, tested. Thresholds set from a handful of checkouts, not an evaluation |
-| SDK with live agent traffic | Not yet: no real ChatGPT, Visa or Mastercard request has gone through it |
+| SDK: AP2 mandate chains | Done, tested against chains made by AP2's reference SDK |
+| SDK: ECDSA and RSA keys, UCP signatures | Implemented; tests being added |
+| SDK: decision model (Jev) | Done, tested. Thresholds set from four hand-written checkouts |
+| SDK with live agent traffic | Not tested yet with a real ChatGPT, Visa or Mastercard request |
 | SDK on npm | Not published |
 | Dashboard, agent, payments (OBP sandbox, Stripe test mode) | Working, for the demo |
 | Accounts and login | Demo only: accounts in a JSON file, client-side login, no database |
