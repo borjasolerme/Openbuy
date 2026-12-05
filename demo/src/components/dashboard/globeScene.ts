@@ -150,13 +150,14 @@ const atmosphereShader = {
   vertex: oceanShader.vertex,
   fragment: /* glsl */ `
     uniform vec3 uRim;
+    uniform float uHaloStrength;
     varying vec3 vNormal;
     varying vec3 vView;
     void main() {
       // Back faces of a larger sphere. -dot(n, v) is ~0.5 where the globe's
       // edge is and 0 at the halo's outer edge: brightest on the globe, fading out.
       float glow = pow(smoothstep(0.0, 0.5, -dot(vNormal, vView)), 1.6);
-      gl_FragColor = vec4(uRim, glow * 0.5);
+      gl_FragColor = vec4(uRim, glow * uHaloStrength);
     }`,
 };
 
@@ -260,6 +261,8 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
 
   // ---- ocean + atmosphere
   const oceanUniforms = { uOcean: { value: new THREE.Color() }, uRim: { value: new THREE.Color() } };
+  // On light themes the halo reads as a grey shadow, so it's much fainter there.
+  const haloStrength = { value: 0.5 };
   const ocean = new THREE.Mesh(
     new THREE.SphereGeometry(RADIUS * 0.995, 96, 96),
     new THREE.ShaderMaterial({
@@ -276,7 +279,7 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
   const atmosphere = new THREE.Mesh(
     new THREE.SphereGeometry(RADIUS * 1.14, 64, 64),
     new THREE.ShaderMaterial({
-      uniforms: { uRim: oceanUniforms.uRim },
+      uniforms: { uRim: oceanUniforms.uRim, uHaloStrength: haloStrength },
       vertexShader: atmosphereShader.vertex,
       fragmentShader: atmosphereShader.fragment,
       side: THREE.BackSide,
@@ -397,6 +400,8 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
     colors = next;
     oceanUniforms.uOcean.value.set(next.ocean);
     oceanUniforms.uRim.value.set(next.rim);
+    const isLight = oceanUniforms.uOcean.value.getHSL({ h: 0, s: 0, l: 0 }).l > 0.5;
+    haloStrength.value = isLight ? 0.16 : 0.5;
     dotUniforms.uDot.value.set(next.dot);
     dotUniforms.uHighlight.value.set(next.highlight);
     storeMarker.material.color.set(next.store);
