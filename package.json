@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "npm run dev -w @openbuy/demo",
     "build": "npm run build -w @openbuy/demo",
+    "lint": "npm run lint -w @openbuy/demo",
     "agent": "npm run start -w @openbuy/demo-agent --",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
