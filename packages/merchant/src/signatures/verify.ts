@@ -2,7 +2,7 @@ import { isSignatureError, verifySignature, webcrypto } from 'http-message-sig';
 import type { AgentIdentity, IdentityProtocol, Network } from '../model.ts';
 import { DIRECTORY_PATH, type KeyDirectory } from './directory.ts';
 import { importVerifyKey, jwkThumbprint } from './keys.ts';
-import type { SignatureProfile } from './profiles.ts';
+import { findSignatureProfile, type SignatureProfile } from './profiles.ts';
 import { parseSignatureAgent, type SignatureAgent } from './signature-agent.ts';
 
 /** An agent (or agent platform) whose signatures the store accepts. */
@@ -33,6 +33,9 @@ export interface VerifyContext {
 }
 
 type InvalidIdentity = Extract<AgentIdentity, { status: 'invalid' }>;
+
+/** Spellings of the Ed25519 algorithm name seen in the wild. */
+const ED25519_NAMES = ['ed25519', 'Ed25519', 'ED25519'];
 
 /** Internal: a verification failure with the code to report. */
 class Failure extends Error {
@@ -100,11 +103,12 @@ function sameOrigin(a: string, b: string): boolean {
  * - Anything wrong with a signature that was sent → `invalid`.
  */
 export async function verifyAgentSignature(request: Request, context: VerifyContext): Promise<AgentIdentity> {
+  // An RFC 9421 signature always comes with Signature-Input. A `Signature`
+  // header alone is something else (ACP has its own), so it is not ours to judge.
   const signatureInput = request.headers.get('signature-input');
-  const signature = request.headers.get('signature');
-  if (signatureInput === null && signature === null) return { status: 'unknown' };
-  if (signatureInput === null || signature === null) {
-    return invalid('invalid_signature', 'Signature and Signature-Input must be sent together');
+  if (signatureInput === null) return { status: 'unknown' };
+  if (request.headers.get('signature') === null) {
+    return invalid('invalid_signature', 'Signature-Input was sent without a Signature');
   }
 
   let signatureAgent: SignatureAgent | undefined;
@@ -138,13 +142,14 @@ async function verifyOne(
   label: string | undefined,
 ): Promise<AgentIdentity> {
   const nowSeconds = Math.floor(context.now() / 1000);
-  let resolved: { agent: TrustedAgent; profile: SignatureProfile; origin?: string } | undefined;
+  let resolved: { agent: TrustedAgent; profile: SignatureProfile; tag: string; origin?: string } | undefined;
 
   const verified = await verifySignature(request, {
     ...(label === undefined ? {} : { label }),
     policy: {
-      algorithms: ['ed25519'],
-      requiredComponents: ['@authority'],
+      algorithms: ED25519_NAMES,
+      // Which components are required depends on the tag, so `validate` checks them.
+      requiredComponents: [],
       requiredParameters: ['created', 'expires', 'keyid', 'tag'],
       clockSkew: context.clockSkewSeconds,
       now: nowSeconds,
@@ -154,8 +159,11 @@ async function verifyOne(
         const covered = (name: string, key?: string) =>
           sig.components.some((c) => c.name === name && (key === undefined || c.parameters.key === key));
 
-        for (const name of profile.requiredComponents) {
-          if (!covered(name)) throw new Failure('invalid_signature', `Signature must cover ${name}`);
+        for (const required of profile.requiredComponents) {
+          const anyOf = typeof required === 'string' ? [required] : required;
+          if (!anyOf.some((name) => covered(name))) {
+            throw new Failure('invalid_signature', `Signature must cover ${anyOf.join(' or ')}`);
+          }
         }
         if (signatureAgent) {
           const key = signatureAgent.format === 'dictionary' ? sig.label : undefined;
@@ -174,8 +182,9 @@ async function verifyOne(
     },
     async resolveVerifier(candidate) {
       const { tag, keyid } = candidate.parameters;
-      const profile = typeof tag === 'string' ? context.profiles[tag] : undefined;
-      if (!profile) throw new Failure('invalid_signature', `Unknown signature tag ${JSON.stringify(tag)}`);
+      const known = typeof tag === 'string' ? findSignatureProfile(context.profiles, tag) : undefined;
+      if (!known) throw new Failure('invalid_signature', `Unknown signature tag ${JSON.stringify(tag)}`);
+      const { profile } = known;
       if (typeof keyid !== 'string') throw new Failure('invalid_signature', 'keyid must be a string');
 
       const origin =
@@ -185,12 +194,23 @@ async function verifyOne(
       }
 
       const found = await findKey(context, keyid, origin);
-      resolved = { agent: found.agent, profile, ...(origin === undefined ? {} : { origin: new URL(origin).origin }) };
-      return webcrypto.verifier(await importVerifyKey(found.jwk));
+      resolved = {
+        agent: found.agent,
+        profile,
+        tag: known.tag,
+        ...(origin === undefined ? {} : { origin: new URL(origin).origin }),
+      };
+      // Agents write the algorithm as "ed25519" (the registered name) or
+      // "Ed25519". Both mean the same key type, so answer to the name used.
+      const verifier = webcrypto.verifier(await importVerifyKey(found.jwk));
+      const claimed = candidate.algorithm;
+      return claimed !== undefined && ED25519_NAMES.includes(claimed)
+        ? { algorithm: claimed, verify: (data: Uint8Array, signature: Uint8Array) => verifier.verify(data, signature) }
+        : verifier;
     },
   });
 
-  const { agent, profile, origin } = resolved as NonNullable<typeof resolved>;
+  const { agent, profile, tag, origin } = resolved as NonNullable<typeof resolved>;
   const keyId = verified.parameters.keyid as string;
   const nonce = typeof verified.parameters.nonce === 'string' ? verified.parameters.nonce : undefined;
 
@@ -204,15 +224,13 @@ async function verifyOne(
   const protocol: IdentityProtocol =
     profile.family === 'web-bot-auth'
       ? 'web-bot-auth'
-      : agent.network === 'mastercard'
-        ? 'mastercard-agent-pay'
-        : 'visa-tap';
+      : (profile.protocol ?? (agent.network === 'mastercard' ? 'mastercard-agent-pay' : 'visa-tap'));
 
   return {
     status: 'verified',
     name: agent.name,
     keyId,
-    tag: verified.parameters.tag as string,
+    tag, // as the profile names it, whatever case the agent used
     protocol,
     ...(origin === undefined ? {} : { origin }),
     ...(agent.network === undefined ? {} : { network: agent.network }),

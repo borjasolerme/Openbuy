@@ -9,8 +9,16 @@ export { createOpenbuy, detectStage, rejectResponse } from './openbuy.ts';
 export type { EvaluateOptions, Openbuy, OpenbuyOptions, RiskContext } from './openbuy.ts';
 
 // Policy: how much to accept and when to ask the person
-export { decideCheckout, DEFAULT_POLICY, definePolicy, money } from './policy.ts';
-export type { AgentLimits, CheckoutFacts, CheckoutRuling, Policy, PolicyInput, RateLimitOptions } from './policy.ts';
+export { decideCheckout, DEFAULT_POLICY, definePolicy, money, policyToCode, policyToInput } from './policy.ts';
+export type {
+  AgentLimits,
+  AgentLimitsInput,
+  CheckoutFacts,
+  CheckoutRuling,
+  Policy,
+  PolicyInput,
+  RateLimitOptions,
+} from './policy.ts';
 
 // Asking the person
 export { approvalResponse, approvalStatusAt } from './approvals.ts';
@@ -48,6 +56,9 @@ export type { AcpRequestInfo } from './protocols/acp.ts';
 // Protocol reference: names, owners, links and support level
 export { PROTOCOLS } from './protocols/catalog.ts';
 export type { ProtocolInfo } from './protocols/catalog.ts';
+
+// Openbuy account: guardrails from the dashboard, decisions reported to it
+export type { AccountEvent, AccountOptions, ApprovalEvent, DecisionEvent } from './remote.ts';
 
 // State
 export { createMemoryStore } from './store.ts';

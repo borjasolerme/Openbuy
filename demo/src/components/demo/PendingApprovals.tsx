@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, Field, Stack, Text } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
+import { useAccount } from '@/components/dashboard/AccountContext';
 import { formatEur } from '@/lib/products';
 
 type ApprovalRow = {
@@ -20,16 +21,20 @@ const STATUS: Record<Exclude<ApprovalRow['status'], 'pending'>, { label: string;
   expired: { label: 'Expired', tone: 'neutral' },
 };
 
-/** The bank's page on the person's phone: payments waiting for a Yes or No. */
+/**
+ * Payments waiting for the person's Yes or No. In real life this is the
+ * person's bank, on their phone; here it stands in for it.
+ */
 export function PendingApprovals() {
+  const { accountId } = useAccount();
   const [approvals, setApprovals] = useState<ApprovalRow[] | null>(null);
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
-    const response = await fetch('/api/approvals');
+    const response = await fetch(`/api/demo-store/${accountId}/approvals`);
     setApprovals(((await response.json()) as { approvals: ApprovalRow[] }).approvals);
-  }, []);
+  }, [accountId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- load after mount, then poll
@@ -39,7 +44,7 @@ export function PendingApprovals() {
   }, [load]);
 
   async function answer(id: string, yes: boolean) {
-    const response = await fetch('/api/approvals', {
+    const response = await fetch(`/api/demo-store/${accountId}/approvals`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ id, answer: yes ? 'yes' : 'no', code: codes[id] ?? '' }),
@@ -58,19 +63,17 @@ export function PendingApprovals() {
   }
   if (approvals.length === 0) {
     return (
-      <Card variant="solid">
-        <Text tone="secondary">
-          Nothing to approve. In the demo store, press “Buy signed” on the €340 headphones: it is above the €300 the
-          agent may spend alone, so the bank asks you here.
-        </Text>
-      </Card>
+      <Text size="sm" tone="tertiary">
+        Nothing waiting. In “Try it”, buy the €340 headphones signed: with the default guardrails the agent may not
+        spend that alone, so the person is asked here.
+      </Text>
     );
   }
 
   return (
     <Stack gap="sm">
       {approvals.map((approval) => (
-        <Card key={approval.id} variant="solid">
+        <Card key={approval.id} variant="panel" padding="md">
           {approval.status === 'pending' ? (
             <Stack gap="md">
               <Stack gap="xxs">

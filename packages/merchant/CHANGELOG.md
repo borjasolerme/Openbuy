@@ -16,6 +16,22 @@ Nothing has been published to npm yet. This is what the first release will conta
 - `definePolicy()`, `DEFAULT_POLICY`, `money()` and the pure `decideCheckout()`:
   limits for verified and unknown agents, per-agent overrides and blocks, daily
   and monthly limits, accepted currencies, approval timeout and rate limit.
+  Every guardrail can be removed (`null`, or `rateLimit: false`).
+- `account` option: read the guardrails from an Openbuy account (cached,
+  refreshed every minute, falling back to `policy` when Openbuy is unreachable)
+  and report each decision and approval to its dashboard.
+- `openbuy.updatePolicy()` to change guardrails while running, `policyToCode()`
+  to generate the code for a policy, and `policyToInput()` for its JSON form.
+- ACP conformance in `evaluate()`: a supported `API-Version` and, on POST, an
+  `Idempotency-Key` are required (400); keys are scoped per endpoint; ACP
+  requests are rejected in ACP's error shape. Configure with `acpVersions`.
+- Web Bot Auth conformance: a signature may cover `@target-uri` instead of
+  `@authority`; `alg` may be written `Ed25519`; a `Signature` header without
+  `Signature-Input` is not treated as an RFC 9421 signature.
+- Mastercard Agent Pay's `agent-pay-auth` tag; tags are matched without regard to case.
+- The risk hook runs with a deadline (`riskTimeoutMs`) and can no longer throw
+  out of `evaluate()` or stall a checkout.
+- `PROTOCOLS` lists, per protocol, what the SDK follows and what it doesn't.
 - One RFC 9421 verifier for Web Bot Auth, Visa Trusted Agent Protocol and
   Mastercard Agent Pay (Ed25519), with per-tag signature profiles, both
   `Signature-Agent` formats and cached key directories.

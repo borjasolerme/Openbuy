@@ -10,71 +10,89 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 
 ## Routes
 
-| Route                 | Access    | What                                                        |
-| --------------------- | --------- | ----------------------------------------------------------- |
-| `/`                   | Public    | Homepage: one hero, the SDK install line and protocol links |
-| `/login`, `/signup`   | Public    | Auth forms; the login page shows the demo account           |
-| `/dashboard`          | Signed in | Live log of every attempt, with receipts (globe TODO)       |
-| `/store`              | Signed in | Demo store: "Buy signed" and "Buy unsigned" per product     |
-| `/bank`               | Signed in | The person's bank: approve or decline, with the code        |
-| `/rules`              | Signed in | The store's policy and what it does with each price         |
-| `/sdk`                | Signed in | SDK quickstart and the protocols, with links                |
-| `/design-system`      | Signed in | Design system showcase (`noindex`)                          |
-| `/api/products`       | Public    | `GET`: catalogue (browse stage)                             |
-| `/api/checkout`       | Public    | `POST { productId }`: the store's checkout, run by the SDK  |
-| `/api/checkout/{id}`  | Public    | `GET`: poll an approval. 202, 200 with the receipt, or 402  |
-| `/api/approvals`      | Public    | The demo bank: `GET` pending, `POST { id, answer, code }`   |
-| `/api/receipts/{id}`  | Public    | `GET`: dispute evidence (signed receipt) for an attempt     |
-| `/api/attempts`       | Public    | `GET`: the attempt log shown on the dashboard               |
-| `/api/demo-agent`     | Public    | `POST { productId, signed }`: buys as an agent would        |
+| Route | Access | What |
+| ----- | ------ | ---- |
+| `/` | Public | Homepage: one hero, the SDK install line and protocol links |
+| `/login`, `/signup` | Public | Auth forms; the login page shows the demo account |
+| `/dashboard` | Signed in | The product, in four tabs (below) |
+| `/design-system` | Dev only | Design system showcase. A 404 in a production build |
+| `POST /api/v1/accounts` | Open (demo) | `{ email }` → the account and its API key, created the first time |
+| `GET`, `PUT /api/v1/policy` | API key | The account's guardrails. The SDK reads them; the dashboard saves them |
+| `POST /api/v1/policy/preview` | Open | A draft's code and effect, without saving |
+| `GET`, `POST /api/v1/events` | API key | Decisions and approvals: reported by the SDK, read by the dashboard |
+| `/api/demo-store/{accountId}/products` | Open | The demo store's catalogue |
+| `/api/demo-store/{accountId}/checkout` | Open | `POST { productId }`: the demo store's checkout, run by the SDK |
+| `/api/demo-store/{accountId}/checkout/{id}` | Open | `GET`: poll an approval. 202, 200 with the receipt, or 402 |
+| `/api/demo-store/{accountId}/approvals` | Open (demo) | Stands in for the person's bank: `GET` list, `POST { id, answer, code }` |
+| `/api/demo-store/{accountId}/receipts/{id}` | Open (demo) | Dispute evidence (signed receipt) for an attempt |
+| `/api/demo-store/{accountId}/agent` | Open (demo) | `POST { productId, signed }`: buys as an agent would |
+
+**The dashboard's tabs** (`/dashboard#activity`, `#guardrails`, `#try`, `#sdk`):
+
+| Tab | What |
+| --- | ---- |
+| Activity | Payments waiting for the person (Yes with code `123`, or No), and the log of every attempt with its receipt |
+| Guardrails | Change, add or remove the store's guardrails; see what they do; save; copy the SDK code |
+| Try it | A small store to buy from as an agent would, signed or unsigned |
+| SDK | How to add the SDK, and what it follows from each protocol, with links |
 
 **Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
 homepage and the login page, where "Log in with the demo account" signs in with
-one click. The account is created in your browser the first time you use it.
+one click. Its platform account has the fixed id `acct_demo`, so the Mastra demo
+agent can find its store.
 
-"Signed in" is a client-side guard over the demo auth in `localStorage`, so
-these pages are hidden, not protected: their HTML is still served to anyone.
-The API routes are open on purpose, since agents call them, but the bank and
-demo-agent routes are demo stand-ins with no authentication of their own.
+**Accounts.** Opening the dashboard gets, or creates the first time, the
+platform account for the signed-in email, with its API key. Accounts,
+guardrails and events are kept in `demo/.data/platform.json` (gitignored).
+
+**Access is not real yet.** The login is a client-side demo, and
+`POST /api/v1/accounts` trusts the email it is given, so anyone can get any
+account's key through it. The account API itself checks the key. The routes
+marked "Open (demo)" check nothing. A real platform needs server-side
+authentication, keys shown only to the signed-in owner, and a database.
 
 ## How it uses the SDK
 
-`src/lib/openbuy.ts` holds the part a store writes: its **policy**, in code.
+The demo store is a customer of the platform like any other. `src/lib/openbuy.ts`
+creates one SDK client per account, connected with that account's key:
 
 ```ts
-export const POLICY = definePolicy({
-  version: 'demo-2026-12',
-  verified: { autoApproveMax: money(300), blockAbove: money(500), monthlyLimit: money(1000) },
-  unknown: { autoApproveMax: money(0), blockAbove: money(300), monthlyLimit: money(300) },
-  currencies: ['EUR'],
-  approvalTimeoutMs: 10 * 60_000,
+createOpenbuy({
+  merchant: 'Demo store',
+  account: { apiKey, endpoint: origin, refreshMs: 2_000 }, // 2 s so changes show at once in the demo
+  trustedAgents: [agent.trusted({ keys: true })],
+  receiptSigningKey: privateJwk,
 });
 ```
 
-`src/lib/checkout.ts` is the store's checkout. It looks up the product's price,
-calls `openbuy.evaluate(request, { amount })`, and then:
+So the Guardrails tab saves to the account (`PUT /api/v1/policy`), the demo
+store reads them through the SDK, and its decisions reach Activity through the
+SDK's reports (`POST /api/v1/events`): the same path a company's store uses.
+
+`src/lib/checkout.ts` is the demo store's checkout. It looks up the product's
+price, calls `openbuy.evaluate(request, { amount })`, and then:
 
 | Decision | What the store does | Response |
 | -------- | ------------------- | -------- |
 | `allow` | "Pays" and signs a receipt | `200 { status: "approved", receipt_id }` |
-| `needs_approval` | `requestApproval`, shown on the Bank page | `202 { approval_id, poll }` |
-| `reject` | Nothing | `401`, `403`, `422` or `429` with an error code |
+| `needs_approval` | `requestApproval`, shown in the Activity tab | `202 { approval_id, poll }` |
+| `reject` | Nothing | `400`, `401`, `403`, `422` or `429` with an error code |
 
-The agent polls `GET /api/checkout/{approval_id}`: `202` while waiting, `200`
+The agent polls the `poll` URL it was given: `202` while waiting, `200`
 with the receipt after a Yes, `402` after a No or 10 minutes without an answer.
 
-**The demo agent.** The store page's buttons call `/api/demo-agent`, which sends
-the same `POST /api/checkout` a real agent would. "Buy signed" signs it with Web
-Bot Auth as a trusted agent, using the SDK's test agent; "Buy unsigned" sends no
-signature, like Claude today.
+**The demo agent.** The "Try it" buttons call the demo store's `agent` route,
+which sends the same checkout request a real agent would. "Buy signed" signs it with Web Bot
+Auth as a trusted agent named "Demo agent", using the SDK's test agent; "Buy
+unsigned" sends no signature, like Claude today.
 
 **What is simulated.** The payment: no bank or card is charged, and receipts say
-`paymentProvider: "simulated"`. The bank page stands in for the person's bank,
-with the sandbox code `123`. Everything else (the checks, the signature, the
-approval and its expiry, the signed receipt) is the real SDK.
+`paymentProvider: "simulated"`. The Activity tab stands in for the person's
+bank, with the sandbox code `123`. Everything else (the checks, the signature,
+the guardrails, the approval and its expiry, the signed receipt) is the real SDK.
 
-State lives in the server's memory, so it resets on restart. After changing
-`POLICY`, restart the dev server.
+Accounts, guardrails and the activity log survive a restart (the JSON file). The
+demo store's pending approvals and receipts are in memory and reset.
 
 ## Look
 
@@ -83,7 +101,7 @@ The demo app is styled only with [StyleX](https://stylexjs.com). The base is
 and a dark theme, with **ElevenLabs'** signature color as an accent: painterly
 mesh gradients with film grain (their voice "orbs" and gradient panels), used
 for orbs, avatars and feature panels. Page backgrounds stay flat, like Grok.
-See it all at `/design-system` (after logging in).
+See it all at `/design-system` while running `npm run dev` (it is not part of a production build).
 
 ## Light and dark
 

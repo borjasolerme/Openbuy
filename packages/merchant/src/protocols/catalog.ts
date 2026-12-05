@@ -11,8 +11,12 @@ export interface ProtocolInfo {
   answers: string;
   /** One sentence on how it works. */
   summary: string;
-  /** What the SDK does with it today. */
+  /** What the SDK does with it today, in one sentence. */
   support: string;
+  /** The parts of the protocol the SDK follows. */
+  follows: readonly string[];
+  /** The parts it does not follow yet. */
+  gaps: readonly string[];
   /** Whether the SDK checks its cryptography (`verified`) or only reads it (`read`). */
   level: 'verified' | 'read';
   links: readonly { label: string; url: string }[];
@@ -27,6 +31,15 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
     summary:
       "The agent signs every request with its own key (RFC 9421). The store checks the signature against the public key the agent's company publishes.",
     support: 'Signatures verified (Ed25519). Both Signature-Agent formats accepted. Key directories fetched and cached.',
+    follows: [
+      'RFC 9421 signature with tag "web-bot-auth", verified with Ed25519',
+      'Required parameters: created, expires, keyid (JWK thumbprint), tag',
+      'The signature must cover @authority or @target-uri, and signature-agent when that header is sent',
+      'Signature-Agent as a string (Cloudflare) or a dictionary (later IETF drafts)',
+      'Key directory at /.well-known/http-message-signatures-directory, over HTTPS, cached for an hour',
+      'Nonce replay protection, and at most 24 hours of validity',
+    ],
+    gaps: ['RSA and EC keys', "The key directory response's own signature is not checked"],
     level: 'verified',
     links: [
       { label: 'Cloudflare docs', url: 'https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/' },
@@ -44,6 +57,18 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
       'Web Bot Auth with two tags, agent-browser-auth and agent-payer-auth, plus consumer and payment objects in the request body.',
     support:
       'Signatures verified. A browsing signature cannot pay. Body objects are checked for the same nonce and key; their own signatures are not verified yet.',
+    follows: [
+      'Tags agent-browser-auth (browsing) and agent-payer-auth (paying); a browsing signature cannot pay',
+      'The signature must cover @authority and @path, with a nonce, and is valid for at most 8 minutes',
+      'Nonce replay protection',
+      'alg written as "ed25519" or "Ed25519"',
+      'Body objects must repeat the nonce and key of the HTTP signature',
+    ],
+    gaps: [
+      "The body objects' own signatures are not verified, and their field names are not confirmed against Visa's specification",
+      "Visa's key directory URL is not published: configure directoryUrl or keys",
+      'RSA keys (rsa-pss-sha256), and the non-standard keyId spelling of the sample agent',
+    ],
     level: 'verified',
     links: [
       { label: 'Visa Developer: Trusted Agent Protocol', url: 'https://developer.visa.com/capabilities/trusted-agent-protocol' },
@@ -59,12 +84,26 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
     summary:
       'Agents registered with Mastercard sign requests with Web Bot Auth and pay with agentic tokens tied to the customer and their limits.',
     support:
-      'Signatures verified, with the tags Cloudflare documents for both card networks. Agentic tokens need Mastercard onboarding: there is no public API.',
+      'Signatures verified with the agent-pay-auth tag. Agentic tokens need Mastercard onboarding: there is no public API.',
+    follows: [
+      'Web Bot Auth signatures from agents registered with Mastercard',
+      'The agent-pay-auth tag, matched without regard to case (Mastercard writes it both ways)',
+      'A nonce is required, with replay protection',
+    ],
+    gaps: [
+      "The signature over the payment data and nonce that Mastercard describes for trusted-agent validation is not verified",
+      "The required components and validity window are not published, so the Web Bot Auth ones are used",
+      'Agentic tokens: registering an agent and getting tokens needs Mastercard onboarding',
+    ],
     level: 'verified',
     links: [
       {
         label: 'Mastercard: agentic commerce guide',
         url: 'https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/',
+      },
+      {
+        label: 'Mastercard: testing and reference',
+        url: 'https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/24/',
       },
       {
         label: 'Mastercard: scaling agentic commerce with trust',
@@ -81,7 +120,20 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
     summary:
       'The agent creates, updates and completes a checkout session on the store, paying with a token such as a Stripe Shared Payment Token.',
     support:
-      'Checkout requests and payment tokens read. Idempotency-Key replays return the first decision. Allowance and token limits become mandates. No order webhooks yet.',
+      'Checkout requests and payment tokens read. API-Version and Idempotency-Key enforced. Allowance and token limits become mandates. No order webhooks yet.',
+    follows: [
+      'Checkout session paths: create, update, complete, cancel',
+      'API-Version is required and must be one you support, else 400 with supported_versions',
+      'Idempotency-Key is required on POST (400), scoped per endpoint, replayed for the same request, 422 for a different one',
+      "ACP's flat error shape, with the Idempotency-Key echoed back",
+      'The payment credential on complete, such as a Stripe Shared Payment Token',
+      'The allowance of a delegated payment, as a mandate',
+    ],
+    gaps: [
+      "ACP's own Signature and Timestamp headers are not verified",
+      'The 409 answer while the first request with a key is still in flight',
+      'Order webhooks, and building the checkout session responses (that is your checkout)',
+    ],
     level: 'read',
     links: [
       { label: 'Specification', url: 'https://github.com/agentic-commerce-protocol/agentic-commerce-protocol' },
@@ -102,6 +154,17 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
       'Signed mandates (SD-JWT) say what the agent may buy and for how much, open for an agent acting alone or closed for one specific purchase.',
     support:
       'Checkout and Payment mandates read and applied as limits, also when carried by UCP. Mandate signatures are not verified yet.',
+    follows: [
+      'v0.2 mandate types: checkout and payment, each open or closed, as SD-JWT with selective disclosure',
+      'Constraints applied: payment.amount_range, payment.budget, checkout.allowed_merchants, payment.allowed_payees',
+      'The amount and payee of a closed payment mandate, and mandate expiry',
+      'Mandates carried by UCP: ap2.checkout_mandate and payment instrument tokens',
+    ],
+    gaps: [
+      'Mandate signatures (issuer, key binding, sd_hash chain) are not verified',
+      'Other constraints are ignored: line items, execution date, recurrence, allowed instruments',
+      "The merchant's own duties: signing the checkout, and returning checkout and mandate receipts",
+    ],
     level: 'read',
     links: [
       { label: 'AP2 site', url: 'https://ap2-protocol.org/' },

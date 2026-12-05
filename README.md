@@ -190,6 +190,41 @@ are still TODO: see [Status](#status).
 - Openbuy never sees the phone or the code: the bank asks for the OK.
 - If a step doesn't work within 20 min → simulate it and move on. Code freeze at 15:15.
 
+## How a company starts
+
+1. **Sign up** on the Openbuy dashboard. That creates an account with an API key.
+2. **Install the SDK** in the store's server: `npm install @openbuy/merchant`.
+3. **Connect it** with the key from the dashboard's SDK tab:
+
+   ```ts
+   import { createOpenbuy } from '@openbuy/merchant';
+
+   export const openbuy = createOpenbuy({
+     merchant: 'Your store',
+     account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://your-openbuy-endpoint' },
+   });
+   ```
+
+4. **Call it in the checkout:** `openbuy.evaluate(request, { amount })`, and act
+   on the answer (see below).
+
+From then on, the company manages everything in the dashboard. The guardrails
+it saves there apply to its store within a minute, with no deploy and no new
+SDK version, and every decision its store makes shows up in the dashboard's
+Activity. If Openbuy can't be reached, the store keeps applying the last
+guardrails it received, so Openbuy is never in the way of a checkout.
+
+```mermaid
+flowchart LR
+    D["Openbuy dashboard<br/>account + API key<br/>guardrails, activity"]
+    S["Company's server<br/>@openbuy/merchant"]
+    A["AI agent"]
+    A -->|"checkout request"| S
+    S -->|"reads guardrails (cached, every minute)"| D
+    S -->|"reports each decision"| D
+    S -->|"allow · ask the person · reject"| A
+```
+
 ## The SDK
 
 [`@openbuy/merchant`](packages/merchant/README.md) is what a store installs. It
@@ -230,6 +265,12 @@ purchase always gets the same answer. The risk hook is advisory and can never
 allow or block. Every case in the diagram has a row in the SDK's
 [case table](packages/merchant/README.md#every-case) and a test.
 
+**Guardrails can be changed without a deploy.** Every guardrail can be changed,
+added or removed in the dashboard, which saves them to the account; stores
+using the account's key pick them up at their next refresh. A store that
+prefers to keep its guardrails in its repository can pass them as `policy`
+instead: the Guardrails tab generates that code too (`policyToCode`).
+
 ### Protocols
 
 The SDK supports five agent protocols. They answer different questions, so they
@@ -238,10 +279,10 @@ the checks read.
 
 | Protocol | By | What it answers | In the SDK |
 | -------- | -- | --------------- | ---------- |
-| [**Web Bot Auth**](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) | Cloudflare, proposed as an IETF standard | Who is the agent? It signs each request with its own key, and the store checks it against the public key the agent's company publishes | Signature verified |
+| [**Web Bot Auth**](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) | Cloudflare, proposed as an IETF standard | Who is the agent? It signs each request with its own key, and the store checks it against the public key the agent's company publishes | Signature verified, following the IETF draft |
 | [**Trusted Agent Protocol**](https://developer.visa.com/capabilities/trusted-agent-protocol) | Visa, with Cloudflare | Who is the agent, which customer is it acting for, and is it browsing or paying? | Signature verified; body objects bound by nonce and key |
 | [**Agent Pay**](https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/) | Mastercard | Who is the agent, and which card token does it pay with? | Signature verified |
-| [**ACP**](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol) (Agentic Commerce Protocol) | OpenAI and Stripe | How the checkout is done, and the payment token | Request, token and `Idempotency-Key` handled; allowance as a mandate |
+| [**ACP**](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol) (Agentic Commerce Protocol) | OpenAI and Stripe | How the checkout is done, and the payment token | `API-Version` and `Idempotency-Key` enforced, ACP error shape, token read; allowance as a mandate |
 | [**AP2**](https://ap2-protocol.org/ap2/specification/) (Agent Payments Protocol) | Google | Signed mandates: what the person authorized, and for how much | Mandates read and applied; signatures not verified yet |
 
 Three of them (Web Bot Auth, Visa, Mastercard) are the same standard,
@@ -250,7 +291,9 @@ parameters, so one verifier handles all three and picks its rules from the
 signature's `tag`. A mandate can only make the store's limits stricter: the
 effective limit is the minimum of the store's policy and every mandate present.
 
-More links for each protocol are in the
+What the SDK follows from each protocol, and what it doesn't yet, is kept in
+one place: the SDK's `PROTOCOLS` export, shown in the dashboard's SDK tab. More
+links for each protocol are in the
 [SDK README](packages/merchant/README.md#protocols), which is also the full
 reference: the policy, every case, approvals, receipts, the debugging trace,
 the test agent, and the known gaps.
@@ -271,16 +314,18 @@ npm run typecheck   # all workspaces
 ```
 
 **Try it:** open http://localhost:3000 and log in with the demo account
-(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page). Then:
+(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), or sign up
+to get a fresh account. The dashboard has four tabs:
 
-1. **Demo store:** press "Buy signed" on each product. The €120 keyboard pays at
-   once, the €340 headphones need the person's OK, the €650 camera is blocked.
-   "Buy unsigned" sends the same request with no signature.
-2. **Bank:** answer «Pay €340.00 to Demo store?» with Yes and the code `123`,
-   or with No.
-3. **Dashboard:** every attempt is in the log, with a link to the signed
-   receipt for the ones that were paid.
-4. **Rules:** what the store's policy does with each price.
+1. **Try it:** a small demo store connected to your account with the SDK, as a
+   company's store would be. Press "Buy signed" on each product: with the
+   default guardrails the €120 keyboard pays at once, the €340 headphones need
+   the person's OK, and the €650 camera is blocked.
+2. **Activity:** answer «Pay €340.00 to Demo store?» with Yes and the code
+   `123`, or with No. Below is every attempt your stores reported.
+3. **Guardrails:** change, add or remove your guardrails and save them. Buy
+   again in "Try it" a couple of seconds later and the decision follows them.
+4. **SDK:** your API key and the code to connect your own store.
 
 The payment is simulated: no bank or card is involved yet. The demo app's
 routes are listed in [demo/README.md](demo/README.md#routes).
@@ -305,6 +350,7 @@ packages/merchant/              @openbuy/merchant, the SDK the store installs
   src/policy.ts                 definePolicy() and the pure decideCheckout()
   src/openbuy.ts                createOpenbuy(): the checks, in order
   src/approvals.ts              asking the person: pending, approved, declined, expired
+  src/remote.ts                 the account link: guardrails from the dashboard, decisions reported to it
   src/signatures/               RFC 9421 verifier, tag profiles, Signature-Agent parser, key directory
   src/protocols/                adapters (AP2, ACP, UCP, Visa TAP) and the protocol catalog with links
   src/receipt.ts                signed receipts (Ed25519) and dispute evidence
@@ -315,9 +361,13 @@ packages/merchant/              @openbuy/merchant, the SDK the store installs
 demo/                           Next.js app: public site, demo store, bank page, dashboard
   src/app/page.tsx              homepage
   src/app/(auth)/               login, signup
-  src/app/(app)/                signed-in pages: dashboard, store, bank, rules, sdk, design-system
-  src/app/api/                  products, checkout, approvals, receipts, attempts, demo-agent
-  src/lib/openbuy.ts            the demo store's policy and SDK client
+  src/app/(app)/dashboard/      the product: one page with Activity, Guardrails, Try it and SDK tabs
+  src/app/(app)/design-system/  design system showcase, served in development only
+  src/app/api/v1/               platform API: accounts, policy, events (what the SDK talks to)
+  src/app/api/demo-store/       the demo store, one per account: products, checkout, approvals, receipts
+  src/components/dashboard/     the dashboard's tabs, including the guardrails editor
+  src/lib/platform.ts           accounts, API keys, guardrails and events (a JSON file, for the demo)
+  src/lib/openbuy.ts            the demo store's SDK client, connected to an account
   src/lib/checkout.ts           the store's checkout: run the SDK, then pay, ask or refuse
   src/styles/, src/components/  design system (see demo/README.md)
 demo/agent/                     demo AI agent built with Mastra
@@ -335,22 +385,26 @@ a dark theme. The base is **Grok Bot**
 ([grok.com/product/bot](https://grok.com/product/bot)), measured from its
 computed styles, with **ElevenLabs'** grainy mesh gradients as an accent. The
 tokens, components, theming and StyleX rules are documented in
-[demo/README.md](demo/README.md), and shown live at `/design-system` after
-logging in.
+[demo/README.md](demo/README.md). The showcase page, `/design-system`, is for
+developers: it is served by `npm run dev` only, and is a 404 in a production
+build.
 
 ## Status
 
 | Part | State |
 | ---- | ----- |
 | SDK: policy and checks (`openbuy.evaluate`) | Done, tested |
+| SDK: account link (guardrails from the dashboard, decisions reported) | Done, tested |
+| SDK: guardrails changed while running, generated policy code | Done, tested |
 | SDK: Web Bot Auth, Visa TAP, Mastercard | Signatures verified (Ed25519); see the SDK's known gaps |
+| SDK: ACP | `API-Version`, `Idempotency-Key` and error shape enforced; no order webhooks |
 | SDK: AP2 mandates | Read and applied; signatures not verified yet |
-| SDK: ACP | Request, payment token and `Idempotency-Key` handled; no order webhooks |
 | SDK: approvals (Yes, No, no answer in 10 min) | Done, tested |
 | SDK: signed receipt and dispute evidence | Done, tested |
 | SDK on npm | Not published |
-| Demo: store, bank approval, receipts | Working end to end, with a simulated payment |
+| Dashboard: activity, guardrails editor, try it, SDK guide | Working, with a simulated payment; globe TODO |
+| Accounts and API keys | Working for the demo: accounts in a JSON file, keyed by the email of a client-side login |
+| Dashboard access | Client-side demo login only; the account API checks the key, the demo-store routes check nothing |
 | Payments (OBP, Stripe) | TODO |
-| Dashboard | Live attempt log and receipts; globe TODO |
 | Design system, homepage, login, signup | Done (demo auth + demo account) |
 | Mastra agent | Lists products, checks out and checks the approval; unsigned |

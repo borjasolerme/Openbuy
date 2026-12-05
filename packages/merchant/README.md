@@ -21,19 +21,22 @@ Needs Node.js 22 or later. ESM only. The one runtime dependency is
 
 ## Quickstart
 
-Create the client once, with your rules:
+Sign up on the Openbuy dashboard to get an API key, put it in your server's
+environment (`OPENBUY_API_KEY`), and create the client once:
 
 ```ts
-import { createOpenbuy, definePolicy, money } from '@openbuy/merchant';
+import { createOpenbuy } from '@openbuy/merchant';
 
 export const openbuy = createOpenbuy({
-  merchant: 'Demo store',
+  merchant: 'Your store',
+  // Guardrails come from your dashboard, and every decision shows up there.
+  account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://your-openbuy-endpoint' },
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
-  policy: definePolicy({
-    verified: { autoApproveMax: money(300), blockAbove: money(500), monthlyLimit: money(1000) },
-  }),
 });
 ```
+
+Without an account, pass your guardrails in code instead with `policy` (see
+[Your rules: the policy](#your-rules-the-policy)).
 
 Check each checkout. This is a web-standard `Request` handler, so it works in
 Next.js, Hono, Bun and Deno as written:
@@ -48,7 +51,7 @@ export async function POST(request: Request) {
     ip: request.headers.get('x-forwarded-for') ?? undefined, // rate-limits; kept only as a hash
   });
 
-  if (decision.outcome === 'reject') return rejectResponse(decision); // 401, 403, 422 or 429
+  if (decision.outcome === 'reject') return rejectResponse(decision); // 400, 401, 403, 422 or 429
   if (decision.outcome === 'needs_approval') {
     const approval = await openbuy.requestApproval(decision); // see "Asking the person"
     return approvalResponse(approval); // 202
@@ -75,8 +78,8 @@ const policy = definePolicy({
   verified: {
     autoApproveMax: money(300), // up to €300: pay at once
     blockAbove: money(500), // above €500: blocked. In between: ask the person
-    monthlyLimit: money(1000),
-    dailyLimit: money(600), // optional
+    monthlyLimit: money(1000), // null: no monthly limit
+    dailyLimit: money(600), // off unless you set it
     alwaysAsk: false, // true: ask for every purchase
   },
 
@@ -92,15 +95,20 @@ const policy = definePolicy({
   currencies: ['EUR'], // default 'any'
   approvalTimeoutMs: 10 * 60_000, // how long the person has to answer
   badSignatureWhileBrowsing: 'allow', // a bad signature still gets 401 at checkout
-  rateLimit: { max: 5, windowMs: 10_000, blockMs: 60_000 },
+  rateLimit: { max: 5, windowMs: 10_000, blockMs: 60_000 }, // false: no rate limit
 });
 ```
+
+**Every guardrail can be removed.** Leave a field out to keep its default, or
+set it to `null` to switch that guardrail off: `blockAbove: null` blocks nothing
+by price, `monthlyLimit: null` removes the monthly cap, `rateLimit: false`
+turns the rate limit off.
 
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
 | `verified.autoApproveMax` | €300 | At or below: pay without asking |
-| `verified.blockAbove` | €500 | Above: blocked. Between the two: ask the person |
-| `verified.monthlyLimit` | €1,000 | Per calendar month (UTC) |
+| `verified.blockAbove` | €500 | Above: blocked. Between the two: ask the person. `null`: off |
+| `verified.monthlyLimit` | €1,000 | Per calendar month (UTC). `null`: off |
 | `verified.dailyLimit` | none | Per day (UTC) |
 | `verified.alwaysAsk` | `false` | Ask the person for every purchase |
 | `unknown` | never auto-approved, blocked above €300, €300 per month | Limits for unsigned agents, or `'block'` |
@@ -108,7 +116,7 @@ const policy = definePolicy({
 | `currencies` | `'any'` | Accepted ISO 4217 codes |
 | `approvalTimeoutMs` | 10 minutes | Then the approval is `expired` |
 | `badSignatureWhileBrowsing` | `'allow'` | Keep the catalogue and cart open for a bad signature |
-| `rateLimit` | 5 attempts in 10 s, blocked 60 s | Check 1 |
+| `rateLimit` | 5 attempts in 10 s, blocked 60 s | Check 1. `false`: off |
 
 Amounts are integers in minor units; `money(300)` is `30000`.
 
@@ -122,6 +130,59 @@ import { decideCheckout } from '@openbuy/merchant';
 decideCheckout(policy, { agent: 'verified', amount: money(340), currency: 'EUR' });
 // { outcome: 'needs_approval', reason: '340.00 EUR is above the 300.00 EUR auto-approve limit', limits: {…} }
 ```
+
+### Guardrails from your Openbuy account
+
+With `account`, the guardrails set in the dashboard apply to your store, and
+each decision and approval is reported to the dashboard:
+
+```ts
+createOpenbuy({
+  merchant: 'Your store',
+  account: {
+    apiKey: process.env.OPENBUY_API_KEY!, // from the dashboard; a server-side secret
+    endpoint: 'https://your-openbuy-endpoint',
+    refreshMs: 60_000, // how often to look for new guardrails (default one minute)
+    timeoutMs: 2_000, // how long to wait for Openbuy (default 2 s)
+  },
+  policy: { verified: { autoApproveMax: money(100) } }, // optional fallback
+});
+```
+
+- **Guardrails** are read with the API key and cached. They are read again at
+  most once per `refreshMs`, during an `evaluate` call: there is no background
+  timer. A change saved in the dashboard reaches the store within a minute.
+- **Openbuy never blocks a checkout.** If it is slow, unreachable, the key is
+  wrong, or it sends unusable guardrails, the last guardrails received keep
+  applying; before the first successful read, `policy` (or the defaults) does.
+- **Reports** are sent after each decision and each approval answer, without
+  waiting and without retries. They carry the agent's name, the stage, amount,
+  outcome, reason and policy version. Never a payment credential.
+
+The account API is three calls, all with `Authorization: Bearer <api key>`:
+`GET /api/v1/policy`, `PUT /api/v1/policy` (the dashboard) and
+`POST /api/v1/events` (the SDK's reports).
+
+### Changing guardrails while running
+
+A dashboard or admin screen can change the guardrails without a deploy:
+
+```ts
+openbuy.updatePolicy({ verified: { autoApproveMax: money(400), blockAbove: null } });
+openbuy.policy; // the policy applied now
+```
+
+The settings are validated first. If they are not usable, `updatePolicy` throws
+and nothing changes. Requests already being evaluated finish under the policy
+they started with.
+
+Two helpers connect a screen to your code:
+
+- `policyToCode(policy)` returns the TypeScript that recreates a policy
+  (`definePolicy({ … })` with `money()` amounts), ready to copy and paste.
+- `policyToInput(policy)` returns it as plain JSON, with `null` for the
+  guardrails that are off, to store it or send it over HTTP. Build it again
+  with `definePolicy`.
 
 ## Every case
 
@@ -139,6 +200,8 @@ What `evaluate()` answers, with the default policy. Each row has a test.
 | Agent blocked in `policy.agents` | reject | 403 | `agent_blocked` |
 | Currency the store doesn't sell in | reject | 403 | `currency_not_accepted` |
 | More than 5 checkout attempts in 10 s | reject | 429 | `rate_limited` |
+| ACP request without `API-Version`, or with one you don't support | reject | 400 | `missing_api_version`, `unsupported_api_version` |
+| ACP POST without `Idempotency-Key` | reject | 400 | `idempotency_key_required` |
 | Fake, tampered or expired signature at checkout | reject | 401 | `invalid_signature` |
 | Signed by an agent the store doesn't trust | reject | 401 | `untrusted_agent` |
 | The same signature used twice | reject | 401 | `replayed_signature` |
@@ -147,8 +210,9 @@ What `evaluate()` answers, with the default policy. Each row has a test.
 | Visa body objects not bound to the signature | reject | 401 | `body_binding_mismatch` |
 | Amount above what a mandate allows | reject | 403 | `mandate_exceeded` |
 | Mandate expired, in another currency, or for another store | reject | 403 | `mandate_expired`, `mandate_currency_mismatch`, `mandate_merchant_mismatch` |
-| Same `Idempotency-Key`, same request | the first decision again, `replayed: true` | | |
-| Same `Idempotency-Key`, different request | reject | 422 | `idempotency_conflict` |
+| Same `Idempotency-Key`, same endpoint and request | the first decision again, `replayed: true` | | |
+| Same `Idempotency-Key`, same endpoint, different request | reject | 422 | `idempotency_conflict` |
+| Same `Idempotency-Key` on another endpoint | evaluated on its own | | |
 | The person says Yes | approved | 200 | |
 | The person says No | declined | 402 | `approval_declined` |
 | The person doesn't answer in 10 minutes | expired | 402 | `approval_expired` |
@@ -165,11 +229,20 @@ What `evaluate()` answers, with the default policy. Each row has a test.
 | 4 | Rules | Your policy, lowered by any mandate | `401 signature_required`, `403 over_limit`, `monthly_limit`, `daily_limit`, `agent_blocked`, `currency_not_accepted`, `mandate_*` |
 | 5 | Risk | Your hook, called for grey cases. Advisory only | never |
 
-Before check 2, a repeated `Idempotency-Key` returns the first decision again
-(`replayed: true`) instead of evaluating and logging the request a second time,
-so you can answer a retry without charging twice. The
-same key with a different request is rejected with `422 idempotency_conflict`.
-Keys are remembered for 24 hours.
+Two things run before the checks:
+
+- **Protocol.** An ACP request (`/checkout_sessions…`) must carry an
+  `API-Version` you support (set `acpVersions`; default `2026-04-17`) and, on
+  POST, an `Idempotency-Key`. Otherwise it gets a 400.
+- **Idempotency.** A repeated `Idempotency-Key` returns the first decision
+  again (`replayed: true`) instead of evaluating and logging the request a
+  second time, so you can answer a retry without charging twice. Keys are
+  scoped to the client and the endpoint, and remembered for 24 hours. The same
+  key with a different request is rejected with `422 idempotency_conflict`.
+
+`rejectResponse` answers an ACP request in ACP's error shape
+(`{ type, code, message }`, with the `Idempotency-Key` echoed back) and any
+other request as `{ error: { code, message }, attempt_id }`.
 
 A request with **no** signature is not an error: it is an unknown agent with
 lower limits (or refused, with `unknown: 'block'`). A request with a **bad**
@@ -196,8 +269,10 @@ read that model.
 | **ACP** (Agentic Commerce Protocol) | OpenAI and Stripe | [specification](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol) · [agenticcommerce.dev](https://www.agenticcommerce.dev/) · [Stripe docs](https://docs.stripe.com/agentic-commerce) · [Shared Payment Tokens](https://docs.stripe.com/agentic-commerce/concepts/shared-payment-tokens) |
 | **AP2** (Agent Payments Protocol) | Google | [site](https://ap2-protocol.org/) · [specification](https://ap2-protocol.org/ap2/specification/) · [source](https://github.com/google-agentic-commerce/AP2) · [UCP extension](https://ucp.dev/specification/payment/extensions/ap2-mandates/) |
 
-The same information is exported as `PROTOCOLS`, with what the SDK supports for
-each, so you can show it in your own docs or admin.
+The same information is exported as `PROTOCOLS`, with the parts of each
+protocol the SDK follows (`follows`) and the parts it doesn't yet (`gaps`), so
+you can show it in your own docs or admin. [Known gaps](#known-gaps) lists the
+second group.
 
 **One verifier for three protocols.** Web Bot Auth, Visa TAP and Mastercard
 Agent Pay are all [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421.html)
@@ -205,11 +280,18 @@ signatures with different parameters. The signature's `tag` picks the profile:
 
 | Tag | Used by | Allowed at | Must sign | Nonce | Longest validity |
 | --- | ------- | ---------- | --------- | ----- | ---------------- |
-| `web-bot-auth` | Web Bot Auth | any stage | `@authority`, plus `signature-agent` when sent | checked if sent | 24 h |
+| `web-bot-auth` | Web Bot Auth | any stage | `@authority` or `@target-uri`, plus `signature-agent` when sent | checked if sent | 24 h |
 | `agent-browser-auth` | Visa TAP, Mastercard Agent Pay | browse, cart | `@authority`, `@path` | required | 8 min |
 | `agent-payer-auth` | Visa TAP, Mastercard Agent Pay | any stage | `@authority`, `@path` | required | 8 min |
+| `agent-pay-auth` | Mastercard Agent Pay | any stage | `@authority` or `@target-uri` | required | 24 h |
 
-Add or change tags with `signatureProfiles`.
+Tags are matched without regard to case: Mastercard writes its tag both
+`agent-pay-auth` and `Agent-pay-auth`.
+
+Add or change tags with `signatureProfiles`. The algorithm may be written
+`ed25519` (the registered name) or `Ed25519`. A `Signature` header without
+`Signature-Input` is not an RFC 9421 signature (ACP has its own `Signature`
+header), so such a request is an unknown agent, not a rejected one.
 
 **Both `Signature-Agent` formats are accepted.** Cloudflare verifies the string
 form (`"https://agent.example"`) and rejects the dictionary form from later
@@ -361,10 +443,13 @@ tag.
 
 | Option | For |
 | ------ | --- |
-| `policy` | Your rules. See [Your rules: the policy](#your-rules-the-policy). |
+| `account` | Your Openbuy account: guardrails from the dashboard, decisions reported to it. See [Guardrails from your Openbuy account](#guardrails-from-your-openbuy-account). |
+| `policy` | Your rules in code, or the fallback with an `account`. See [Your rules: the policy](#your-rules-the-policy). |
+| `acpVersions` | The ACP `API-Version` values your checkout implements. |
 | `store` | Where limits, nonces, approvals, idempotency keys and the attempt log live. Implement `OpenbuyStore` over Redis or a database when you run more than one server process. The default is in memory. |
 | `signatureProfiles` | New or changed signature tags. |
 | `risk` | Your risk model, called for checkouts that need approval. It is advisory: recorded on the decision, never able to allow or block. |
+| `riskTimeoutMs` | How long to wait for `risk` (default 2 s). A hook that is slow, throws or returns nonsense is skipped and recorded as a failed check; the checkout continues. |
 | `ipHashSalt` | Keeps IP hashes comparable across restarts and servers. |
 | `fetch`, `now` | Injected in tests. |
 
@@ -380,6 +465,7 @@ above `blockAbove`, charging more than the price evaluated).
 
 ## In production
 
+- **Keep the API key on the server.** Read it from an environment variable; never ship it to a browser.
 - **Pass your own price.** `amount` must come from your catalogue.
 - **Pass `ip`** (or your own `clientKey`). Without it every caller shares one
   rate-limit bucket. The IP is kept only as a salted hash.
@@ -398,22 +484,29 @@ above `blockAbove`, charging more than the price evaluated).
   approval.
 - **Visa body objects are bound, not verified.** `agenticConsumer` and
   `agenticPaymentContainer` must repeat the HTTP signature's `nonce` and key,
-  but their own signatures are not checked: the public spec does not define how
-  to serialize them.
+  but their own signatures are not checked. Those two field names are not
+  confirmed against Visa's specification, which needs a Visa Developer login to
+  read: check them before relying on this.
 - **Key directory responses are not signature-checked.** They are trusted
   because they come over HTTPS from an origin you listed.
-- **ACP** has no order webhooks yet. `Idempotency-Key` replays are handled for
-  decisions; replaying your own HTTP response for a repeated key is still yours.
-- **Mastercard Agent Pay.** The SDK uses the tags Cloudflare documents for both
-  networks (`agent-browser-auth`, `agent-payer-auth`). Our research notes
-  mention `agent-pay-auth` for Mastercard, but no public source confirms it; add
-  it with `signatureProfiles` if Mastercard's spec requires it. Registering an
-  agent or getting agentic tokens needs Mastercard onboarding: there is no
-  public API.
+- **ACP.** Its own `Signature` and `Timestamp` headers are not verified. There
+  is no 409 answer while the first request with a key is still in flight, and
+  no order webhooks. `Idempotency-Key` replays are handled for decisions;
+  replaying your own HTTP response for a repeated key is still yours.
+- **AP2 constraints** other than amount range, budget, allowed merchants and
+  allowed payees are ignored: line items, execution date, recurrence, allowed
+  instruments. The merchant's own AP2 duties (signing the checkout, returning
+  receipts) are not implemented.
+- **Web Bot Auth.** RSA and EC keys are not supported.
+- **Mastercard Agent Pay.** The `agent-pay-auth` tag is verified, but
+  Mastercard does not publish its required components or validity window, so
+  that profile uses the Web Bot Auth ones. The signature Mastercard describes
+  over the payment data and nonce is not verified. Registering an agent or
+  getting agentic tokens needs Mastercard onboarding: there is no public API.
 - **Visa** has not published its final key directory URL. Set `directoryUrl`
   or `keys` on the trusted agent.
-- **Ed25519 only**, with `alg="ed25519"` exactly. RSA-PSS is not supported.
-  Visa's sample agent (`keyId` in camelCase, `rsa-pss-sha256`) is rejected.
+- **Ed25519 only.** RSA-PSS is not supported, and neither is the non-standard
+  `keyId` spelling Visa's sample agent uses.
 - **A mandate's total budget** is applied as the monthly limit, not tracked per mandate.
 - **Limits are per agent, not per person.** The SDK doesn't know which customer
   an agent acts for yet, so one agent's spend is one bucket.

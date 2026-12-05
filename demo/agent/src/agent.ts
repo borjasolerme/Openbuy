@@ -2,7 +2,8 @@ import { Agent } from '@mastra/core/agent';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 
-export const STORE_URL = process.env.STORE_URL ?? 'http://localhost:3000';
+// The demo account's store. Point STORE_URL at any store that uses the SDK.
+export const STORE_URL = process.env.STORE_URL ?? 'http://localhost:3000/api/demo-store/acct_demo/';
 
 // TODO: sign every request the way ChatGPT does (Web Bot Auth: Signature-Agent,
 // Signature-Input and Signature headers) and publish our own key directory.
@@ -15,7 +16,7 @@ const listProducts = createTool({
   id: 'list-products',
   description: 'List the products of the store with their prices in cents (EUR).',
   inputSchema: z.object({}),
-  execute: async () => storeFetch('/api/products'),
+  execute: async () => storeFetch('products'),
 });
 
 const checkout = createTool({
@@ -23,7 +24,7 @@ const checkout = createTool({
   description: 'Buy one product from the store.',
   inputSchema: z.object({ productId: z.string() }),
   execute: async ({ productId }) =>
-    storeFetch('/api/checkout', {
+    storeFetch('checkout', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ productId }),

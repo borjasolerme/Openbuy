@@ -44,6 +44,8 @@ export interface SignOptions {
   expiresIn?: number;
   /** Signature label. Default "sig1". */
   label?: string;
+  /** How to write the `alg` parameter. Default "ed25519" (the registered name). */
+  alg?: string;
 }
 
 export interface TestAgent {
@@ -106,11 +108,12 @@ export async function createTestAgent(options: TestAgentOptions = {}): Promise<T
           created,
           expires: created + (signOptions.expiresIn ?? 60),
           keyid: keyId,
-          alg: signer.algorithm,
+          alg: signOptions.alg ?? signer.algorithm,
           ...(nonce === null ? {} : { nonce }),
           tag,
         },
-        signer,
+        // The library insists that `alg` equals the signer's name, so answer to the one asked for.
+        signer: signOptions.alg ? { algorithm: signOptions.alg, sign: (data) => signer.sign(data) } : signer,
       });
       return new Request(request, { headers: appendSignature(headers, fields) });
     },

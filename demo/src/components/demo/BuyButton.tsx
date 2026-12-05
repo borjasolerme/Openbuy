@@ -2,21 +2,23 @@
 
 import { useState } from 'react';
 import { Button, Stack, Text } from '@/components/ui';
+import { useAccount } from '@/components/dashboard/AccountContext';
 
 type Result = { text: string; needsApproval: boolean };
 
 /**
- * Buys as an AI agent would: the demo agent sends POST /api/checkout, either
- * signed (a trusted, verified agent) or unsigned (an unknown agent).
+ * Buys as an AI agent would: the demo agent sends a checkout to the account's
+ * demo store, either signed (a trusted, verified agent) or unsigned (an unknown agent).
  */
 export function BuyButtons({ productId }: { productId: string }) {
+  const { accountId } = useAccount();
   const [result, setResult] = useState<Result | null>(null);
   const [pending, setPending] = useState(false);
 
   async function buy(signed: boolean) {
     setPending(true);
     try {
-      const response = await fetch('/api/demo-agent', {
+      const response = await fetch(`/api/demo-store/${accountId}/agent`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ productId, signed }),
@@ -46,7 +48,7 @@ export function BuyButtons({ productId }: { productId: string }) {
       {result ? (
         <Text as="span" size="xs" tone="secondary" mono role="status">
           {result.text}
-          {result.needsApproval ? ' → answer on the Bank page' : ''}
+          {result.needsApproval ? ' → answer it in Activity' : ''}
         </Text>
       ) : null}
     </Stack>

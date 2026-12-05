@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     amount: 34_000, // your price, in cents
   });
 
-  if (decision.outcome === 'reject') return rejectResponse(decision); // 401, 403 or 429
+  if (decision.outcome === 'reject') return rejectResponse(decision); // 400, 401, 403, 422 or 429
   if (decision.outcome === 'needs_approval') {
     const approval = await openbuy.requestApproval(decision); // see "Ask the person"
     return approvalResponse(approval); // 202
@@ -42,25 +42,20 @@ const request = new Request('https://store.test/checkout', { method: 'POST' });
 const decision = await openbuy.evaluate(await agent.sign(request), { amount: 20_000 });
 // decision.outcome === 'allow'`;
 
-export const POLICY_SNIPPET = `import { createOpenbuy, definePolicy, money } from '@openbuy/merchant';
-
-const policy = definePolicy({
-  version: '2026-12',
-  verified: {
-    autoApproveMax: money(300), // up to €300: pay at once
-    blockAbove: money(500),     // above €500: blocked. In between: ask the person
-    monthlyLimit: money(1000),
-  },
-  unknown: 'block',             // or lower limits for agents that don't sign
-  agents: { 'chatgpt.com': { autoApproveMax: money(100) } },
-  currencies: ['EUR'],
-});
+/** Client setup connected to an account. The key goes in an environment variable, never in the code. */
+export const setupSnippet = (endpoint: string) => `import { createOpenbuy } from '@openbuy/merchant';
 
 export const openbuy = createOpenbuy({
-  merchant: 'Demo store',
-  policy,
+  merchant: 'Your store',
+  // Your guardrails come from the dashboard, and every decision shows up there.
+  account: {
+    apiKey: process.env.OPENBUY_API_KEY!,
+    endpoint: '${endpoint}',
+  },
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
 });`;
+
+export const envSnippet = (apiKey: string) => `OPENBUY_API_KEY=${apiKey}`;
 
 export const APPROVAL_SNIPPET = `// decision.outcome === 'needs_approval'
 const approval = await openbuy.requestApproval(decision);   // expires in 10 minutes

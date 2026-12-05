@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -64,10 +65,11 @@ const WATCHLIST = [
   { name: 'Espresso grinder', tag: 'Watching 4 stores', done: false },
 ];
 
-// Internal reference: behind login and not indexed.
+// Internal reference for developers: only served by `npm run dev`. In a production build it is a 404.
 export const metadata: Metadata = { title: 'Design system', robots: { index: false, follow: false } };
 
 export default function DesignSystemPage() {
+  if (process.env.NODE_ENV !== 'development') notFound();
   return (
     <>
       <main>

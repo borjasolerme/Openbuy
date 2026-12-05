@@ -1,21 +1,17 @@
-import type { Metadata } from 'next';
 import * as stylex from '@stylexjs/stylex';
 import { PROTOCOLS } from '@openbuy/merchant';
 import { Badge, Button, Card, Code, Stack, Text } from '@/components/ui';
 import { CodeBlock } from '@/components/demo/CodeBlock';
-import { DemoPage } from '@/components/demo/DemoPage';
+import { ConnectStore } from './ConnectStore';
 import {
   APPROVAL_SNIPPET,
   CHECKOUT_SNIPPET,
   DEBUG_SNIPPET,
   INSTALL_SNIPPET,
-  POLICY_SNIPPET,
   SDK_REPO_URL,
   TEST_SNIPPET,
 } from '@/lib/sdk-snippets';
-import { colors } from '@/styles/tokens.stylex';
-
-export const metadata: Metadata = { title: 'SDK' };
+import { colors, space } from '@/styles/tokens.stylex';
 
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   return (
@@ -30,10 +26,25 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
-// SDK quickstart, inside the platform.
-export default function SdkPage() {
+function Facts({ title, items }: { title: string; items: readonly string[] }) {
   return (
-    <DemoPage eyebrow="SDK" title="Add Openbuy to your store">
+    <Stack gap="xxs">
+      <Text size="xs" weight="medium" tone="secondary">
+        {title}
+      </Text>
+      <ul {...stylex.props(styles.facts)}>
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </Stack>
+  );
+}
+
+/** How to add the SDK to a store, and the protocols it follows. */
+export function SdkGuide() {
+  return (
+    <>
       <Text tone="secondary">
         <Code>@openbuy/merchant</Code> runs on your server. It checks every agent request and tells you to allow it,
         ask the person, or reject it.
@@ -46,11 +57,11 @@ export default function SdkPage() {
         </Text>
       </Step>
 
-      <Step number={2} title="Set your rules">
-        <CodeBlock label="Policy and client setup">{POLICY_SNIPPET}</CodeBlock>
+      <Step number={2} title="Connect it to your account">
+        <ConnectStore />
         <Text size="sm" tone="secondary">
-          Everything is optional. The defaults: up to €300 pays at once, €300–500 asks the person, above €500 is
-          blocked, €1,000 per month. See this store’s rules on the Rules page.
+          That’s the whole setup. Your guardrails are the ones in the Guardrails tab, and your store’s decisions appear
+          in Activity. If Openbuy can’t be reached, the store keeps applying the last guardrails it received.
         </Text>
       </Step>
 
@@ -68,27 +79,31 @@ export default function SdkPage() {
       </Step>
 
       <Card variant="solid">
-        <Stack gap="lg">
-          <Text weight="medium">Protocols</Text>
+        <Stack gap="xl">
+          <Stack gap="xxs">
+            <Text weight="medium">Protocols</Text>
+            <Text size="sm" tone="secondary">
+              What the SDK follows from each one, what it doesn’t yet, and where the official documentation is.
+            </Text>
+          </Stack>
           {PROTOCOLS.map((protocol) => (
-            <Stack key={protocol.id} gap="xs">
+            <Stack key={protocol.id} gap="sm" xstyle={styles.protocol}>
               <Stack direction="row" justify="between" align="center" gap="md" wrap>
-                <Text size="sm" weight="medium">
+                <Text weight="medium">
                   {protocol.name}{' '}
                   <Text as="span" size="sm" tone="tertiary">
                     · {protocol.by}
                   </Text>
                 </Text>
                 <Badge tone={protocol.level === 'verified' ? 'success' : 'neutral'}>
-                  {protocol.level === 'verified' ? 'Signature verified' : 'Read'}
+                  {protocol.level === 'verified' ? 'Signature verified' : 'Read and enforced'}
                 </Badge>
               </Stack>
               <Text size="sm" tone="secondary">
-                {protocol.summary}
+                {protocol.answers} {protocol.summary}
               </Text>
-              <Text size="xs" tone="tertiary">
-                In the SDK: {protocol.support}
-              </Text>
+              <Facts title="Follows" items={protocol.follows} />
+              <Facts title="Not yet" items={protocol.gaps} />
               <Text size="xs" tone="secondary">
                 {protocol.links.map((link, index) => (
                   <span key={link.url}>
@@ -104,12 +119,12 @@ export default function SdkPage() {
         </Stack>
       </Card>
 
-      <Stack direction="row" gap="xs">
+      <div>
         <Button href={SDK_REPO_URL} variant="secondary">
           Full documentation
         </Button>
-      </Stack>
-    </DemoPage>
+      </div>
+    </>
   );
 }
 
@@ -118,5 +133,18 @@ const styles = stylex.create({
     color: colors.text,
     textDecorationLine: 'underline',
     textUnderlineOffset: '3px',
+  },
+  protocol: {
+    paddingTop: space.lg,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: colors.border,
+  },
+  facts: {
+    margin: 0,
+    paddingInlineStart: space.md,
+    fontSize: '0.8125rem',
+    lineHeight: 1.6,
+    color: colors.textSecondary,
   },
 });

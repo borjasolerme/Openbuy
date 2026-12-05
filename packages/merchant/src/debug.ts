@@ -28,7 +28,7 @@ export function explainDecision(decision: Decision): string {
     `  attempt  ${decision.attemptId} at ${decision.at}`,
     `  agent    ${who}`,
     `  intent   ${intent.stage}${amount} via ${intent.protocol}`,
-    `  policy   ${decision.policyVersion}: auto ≤ ${decision.limits.autoApproveMax}, block > ${decision.limits.blockAbove}, month ${decision.limits.monthlyLimit}`,
+    `  policy   ${decision.policyVersion}: auto ≤ ${decision.limits.autoApproveMax}, block > ${decision.limits.blockAbove ?? 'off'}, month ${decision.limits.monthlyLimit ?? 'off'}`,
     ...decision.mandates.map(
       (m) => `  mandate  ${m.source}${m.kind ? ` ${m.kind}` : ''}${m.verified ? '' : ' (unverified)'}`,
     ),

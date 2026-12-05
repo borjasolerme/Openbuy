@@ -1,20 +1,28 @@
-import { Badge, Card, Stack, Text } from '@/components/ui';
-import { AttemptLog } from '@/components/demo/AttemptLog';
+import type { Metadata } from 'next';
+import { AccountProvider } from '@/components/dashboard/AccountContext';
+import { Activity } from '@/components/dashboard/Activity';
+import { DashboardTabs } from '@/components/dashboard/DashboardTabs';
+import { GuardrailsEditor } from '@/components/dashboard/GuardrailsEditor';
+import { SdkGuide } from '@/components/dashboard/SdkGuide';
+import { TryIt } from '@/components/dashboard/TryIt';
 import { DemoPage } from '@/components/demo/DemoPage';
 
-// Dashboard: log of every attempt + 3D globe with arcs.
+export const metadata: Metadata = { title: 'Dashboard' };
+
+// The whole product in one place: what happened, the guardrails, a store to try them on, and the SDK.
 export default function DashboardPage() {
   return (
-    <DemoPage eyebrow="Dashboard" title="Every attempt, in one place">
-      <Card variant="solid">
-        <Stack gap="sm" align="start">
-          <Badge dot>Globe</Badge>
-          <Text tone="secondary">TODO: 3D globe with an arc from each agent to the store (three.js).</Text>
-        </Stack>
-      </Card>
-      <Card variant="solid">
-        <AttemptLog />
-      </Card>
+    <DemoPage eyebrow="Dashboard" title="Your store">
+      <AccountProvider>
+        <DashboardTabs
+          tabs={[
+            { id: 'activity', label: 'Activity', content: <Activity /> },
+            { id: 'guardrails', label: 'Guardrails', content: <GuardrailsEditor /> },
+            { id: 'try', label: 'Try it', content: <TryIt /> },
+            { id: 'sdk', label: 'SDK', content: <SdkGuide /> },
+          ]}
+        />
+      </AccountProvider>
     </DemoPage>
   );
 }

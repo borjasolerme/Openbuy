@@ -8,8 +8,11 @@ import type { Mandate, PaymentCredential } from '../model.ts';
  * `API-Version` and, on every POST, `Idempotency-Key`. On complete it passes a
  * payment credential such as a Stripe Shared Payment Token (`spt_…`).
  *
- * Not implemented yet: the idempotency store (replaying the stored response
- * for a repeated key) and order webhooks.
+ * `evaluate` enforces the parts every ACP request must follow: a supported
+ * `API-Version`, an `Idempotency-Key` on POST, keys scoped per endpoint, and
+ * ACP's error shape on rejection. ACP's own `Signature` header (not RFC 9421)
+ * is not verified. Not implemented: order webhooks and the 409 answer while
+ * the first request with a key is still in flight.
  */
 export interface AcpRequestInfo {
   apiVersion: string;
@@ -27,9 +30,10 @@ const isObj = (value: unknown): value is Obj => typeof value === 'object' && val
 
 /** Recognize an ACP checkout request and pull out what the checks need. */
 export function readAcpRequest(request: Request, body: unknown): AcpRequestInfo | undefined {
-  const apiVersion = request.headers.get('api-version');
+  // The path is what marks a request as ACP: `evaluate` rejects one without a supported API-Version.
+  const apiVersion = request.headers.get('api-version') ?? '';
   const match = /\/checkout_sessions(?:\/([^/]+))?(?:\/(complete|cancel))?\/?$/.exec(new URL(request.url).pathname);
-  if (apiVersion === null || !match) return undefined;
+  if (!match) return undefined;
 
   const [, sessionId, action] = match;
   const operation =

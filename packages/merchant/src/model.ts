@@ -21,6 +21,9 @@ export type Network = 'visa' | 'mastercard';
 /** Why a request was rejected. Stable, safe to switch on. */
 export type RejectCode =
   | 'rate_limited'
+  | 'missing_api_version'
+  | 'unsupported_api_version'
+  | 'idempotency_key_required'
   | 'idempotency_conflict'
   | 'invalid_signature'
   | 'signature_required'
@@ -48,7 +51,7 @@ export type AgentIdentity =
       origin?: string;
       /** Key id from Signature-Input (JWK thumbprint for Web Bot Auth). */
       keyId: string;
-      /** Signature tag, e.g. "web-bot-auth" or "agent-payer-auth". */
+      /** Signature tag as its profile names it (lowercase), e.g. "web-bot-auth" or "agent-payer-auth". */
       tag: string;
       protocol: IdentityProtocol;
       network?: Network;
@@ -117,8 +120,11 @@ export interface PaymentCredential {
 
 /** One of the 5 checks, as recorded on the decision. */
 export interface CheckResult {
-  /** The 5 checks, plus `idempotency` (a repeated Idempotency-Key, checked before them). */
-  check: 'rate_limit' | 'idempotency' | 'identity' | 'stage' | 'rules' | 'risk';
+  /**
+   * The 5 checks, plus two that run before them: `protocol` (the request is
+   * well-formed for its protocol) and `idempotency` (a repeated Idempotency-Key).
+   */
+  check: 'protocol' | 'rate_limit' | 'idempotency' | 'identity' | 'stage' | 'rules' | 'risk';
   passed: boolean;
   detail: string;
 }
@@ -163,12 +169,20 @@ interface DecisionBase {
  * Outcome of the 5 checks.
  * - `allow`: browse/cart, or a checkout a verified agent may pay at once
  * - `needs_approval`: the person must approve (grey zone, or an unknown agent)
- * - `reject`: 401 (identity), 403 (limits, mandates, wrong tag), 422 (an
- *   Idempotency-Key reused for a different request) or 429 (rate limit)
+ * - `reject`: 400 (the request breaks its protocol), 401 (identity), 403
+ *   (limits, mandates, wrong tag), 422 (an Idempotency-Key reused for a
+ *   different request) or 429 (rate limit)
  */
 export type Decision =
   | (DecisionBase & { outcome: 'allow' })
   | (DecisionBase & { outcome: 'needs_approval'; reason: string })
-  | (DecisionBase & { outcome: 'reject'; status: 401 | 403 | 422 | 429; code: RejectCode; reason: string });
+  | (DecisionBase & {
+      outcome: 'reject';
+      status: 400 | 401 | 403 | 422 | 429;
+      code: RejectCode;
+      reason: string;
+      /** Extra fields for the error response, e.g. ACP's `supported_versions`. */
+      details?: Record<string, unknown>;
+    });
 
 export type RejectDecision = Extract<Decision, { outcome: 'reject' }>;

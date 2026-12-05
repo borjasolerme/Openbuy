@@ -12,6 +12,7 @@ import type {
 } from './model.ts';
 import { type AgentLimits, decideCheckout, definePolicy, type Policy, type PolicyInput } from './policy.ts';
 import { readProtocols } from './protocols/index.ts';
+import { type AccountOptions, connectAccount, toDecisionEvent } from './remote.ts';
 import {
   buildDisputeEvidence,
   canonicalJson,
@@ -23,7 +24,7 @@ import {
 } from './receipt.ts';
 import { KeyDirectory } from './signatures/directory.ts';
 import { base64url } from './signatures/keys.ts';
-import { DEFAULT_SIGNATURE_PROFILES, type SignatureProfile } from './signatures/profiles.ts';
+import { DEFAULT_SIGNATURE_PROFILES, findSignatureProfile, type SignatureProfile } from './signatures/profiles.ts';
 import { type TrustedAgent, verifyAgentSignature } from './signatures/verify.ts';
 import { createMemoryStore, type OpenbuyStore } from './store.ts';
 
@@ -35,11 +36,19 @@ export interface RiskContext {
   agent: AgentIdentity;
   intent: CheckoutIntent;
   mandates: readonly Mandate[];
+  /** Aborted when the hook runs past `riskTimeoutMs`. Pass it to `fetch` so a slow call is cancelled. */
+  abortSignal: AbortSignal;
 }
 
 export interface OpenbuyOptions {
   /** The store's name, written on decisions and receipts and matched against mandates. */
   merchant: string;
+  /**
+   * Connect to your Openbuy account: the guardrails set in the dashboard
+   * apply here, and every decision appears in the dashboard. `policy` is then
+   * only the fallback, used until the account's guardrails are first read.
+   */
+  account?: AccountOptions;
   /** Other names a mandate may use for this store (domain, merchant id). */
   merchantAliases?: readonly string[];
   /** Agents whose signatures are accepted. Signed requests from anyone else are rejected. */
@@ -51,6 +60,8 @@ export interface OpenbuyOptions {
   policy?: PolicyInput | Policy;
   /** Currency of amounts when `evaluate` isn't told. Default "EUR". */
   currency?: string;
+  /** ACP `API-Version` values your checkout implements. Default `["2026-04-17"]`. */
+  acpVersions?: readonly string[];
   /** Extra or overridden signature tags, merged over `DEFAULT_SIGNATURE_PROFILES`. */
   signatureProfiles?: Readonly<Record<string, SignatureProfile>>;
   /** Tolerated clock difference with agents, in seconds. Default 10. */
@@ -64,6 +75,13 @@ export interface OpenbuyOptions {
    * only: the result is recorded on the decision and can never allow or block.
    */
   risk?: (context: RiskContext) => RiskAssessment | Promise<RiskAssessment>;
+  /**
+   * How long to wait for the risk hook. If it takes longer, throws, or returns
+   * something unusable, the checkout continues without a risk assessment: the
+   * hook is advisory, so its failure never blocks or delays a decision for
+   * long. Default 2000.
+   */
+  riskTimeoutMs?: number;
   /** Ed25519 private JWK for signing receipts. Required by `issueReceipt`. */
   receiptSigningKey?: JsonWebKey;
   /**
@@ -102,8 +120,17 @@ export interface EvaluateOptions {
 }
 
 export interface Openbuy {
-  /** The validated policy this client applies. */
+  /** The validated policy this client applies now. */
   readonly policy: Policy;
+  /**
+   * Replace the policy, e.g. from an admin screen. The settings are validated
+   * first; if they are not usable, nothing changes and this throws. Requests
+   * already being evaluated finish under the policy they started with. With an
+   * `account`, the account's guardrails replace it again at the next refresh.
+   *
+   * @throws {TypeError | RangeError} when the settings are not usable.
+   */
+  updatePolicy(policy: PolicyInput | Policy): Policy;
   /**
    * Run the 5 checks on a request. Never throws for anything an agent sends:
    * bad signatures, limits and mandates come back as a `reject` decision.
@@ -147,10 +174,23 @@ export function detectStage(url: string): Stage {
   return 'browse';
 }
 
-/** JSON error response for a rejected decision (401, 403, 422 or 429). */
+/**
+ * JSON error response for a rejected decision (400, 401, 403, 422 or 429).
+ *
+ * An ACP request gets ACP's flat error shape (`{ type, code, message }`) and
+ * its `Idempotency-Key` echoed back; any other request gets
+ * `{ error: { code, message }, attempt_id }`.
+ */
 export function rejectResponse(decision: RejectDecision): Response {
+  if (decision.intent.protocol === 'acp') {
+    const { idempotencyKey } = decision.intent;
+    return Response.json(
+      { type: 'invalid_request', code: decision.code, message: decision.reason, ...decision.details },
+      { status: decision.status, ...(idempotencyKey ? { headers: { 'idempotency-key': idempotencyKey } } : {}) },
+    );
+  }
   return Response.json(
-    { error: { code: decision.code, message: decision.reason }, attempt_id: decision.attemptId },
+    { error: { code: decision.code, message: decision.reason }, attempt_id: decision.attemptId, ...decision.details },
     { status: decision.status },
   );
 }
@@ -164,6 +204,35 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
+/** Run the risk hook with a deadline, turning every way it can fail into a reason. */
+async function assessRisk(
+  hook: NonNullable<OpenbuyOptions['risk']>,
+  context: Omit<RiskContext, 'abortSignal'>,
+  timeoutMs: number,
+): Promise<{ risk: RiskAssessment } | { failure: string }> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve('timeout');
+    }, timeoutMs);
+  });
+  try {
+    // Wrapped in an async call so a hook that throws synchronously is caught too.
+    const result = await Promise.race([(async () => hook({ ...context, abortSignal: controller.signal }))(), timedOut]);
+    if (result === 'timeout') return { failure: `The risk hook did not answer in ${timeoutMs} ms` };
+    if (typeof result?.score !== 'number' || !Number.isFinite(result.score) || typeof result.note !== 'string') {
+      return { failure: 'The risk hook returned something other than { score, note }' };
+    }
+    return { risk: { score: result.score, note: result.note } };
+  } catch (error) {
+    return { failure: `The risk hook failed: ${error instanceof Error ? error.message : String(error)}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const sha256 = async (text: string) => base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 
 /**
@@ -173,12 +242,16 @@ const sha256 = async (text: string) => base64url(await crypto.subtle.digest('SHA
  */
 export function createOpenbuy(options: OpenbuyOptions): Openbuy {
   if (!options.merchant) throw new TypeError('createOpenbuy: `merchant` is required');
-  // Always validated here, whether it is raw settings or already the result of definePolicy.
-  const policy = definePolicy(options.policy);
+  // Validated here, whether it is raw settings or already the result of definePolicy.
+  let currentPolicy = definePolicy(options.policy);
+  const acpVersions = options.acpVersions ?? ['2026-04-17'];
   const defaultCurrency = (options.currency ?? 'EUR').toUpperCase();
   const profiles = { ...DEFAULT_SIGNATURE_PROFILES, ...options.signatureProfiles };
   const store = options.store ?? createMemoryStore();
   const now = options.now ?? Date.now;
+  const account = options.account
+    ? connectAccount(options.account, { fetch: options.fetch ?? fetch, now })
+    : undefined;
   const merchantNames = [options.merchant, ...(options.merchantAliases ?? [])];
   const ipHashSalt = options.ipHashSalt ?? crypto.randomUUID();
   const directory = new KeyDirectory({
@@ -204,10 +277,12 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     agent.status === 'verified' ? `agent:${agent.origin ?? agent.name}` : `unknown:${clientKey}`;
   const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
   const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const baseLimits = (agent: AgentIdentity): AgentLimits =>
+  const baseLimits = (policy: Policy, agent: AgentIdentity): AgentLimits =>
     agent.status === 'verified' || policy.unknown === 'block' ? policy.verified : policy.unknown;
 
   async function evaluate(request: Request, evaluateOptions: EvaluateOptions = {}): Promise<Decision> {
+    if (account) currentPolicy = (await account.policy()) ?? currentPolicy;
+    const policy = currentPolicy; // one policy for the whole evaluation, even if it is replaced meanwhile
     const nowMs = now();
     const stage = evaluateOptions.stage ?? detectStage(request.url);
     const amount = evaluateOptions.amount;
@@ -220,9 +295,18 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
 
     const checks: CheckResult[] = [];
     let agent: AgentIdentity = { status: 'unknown' };
-    let limits = baseLimits(agent);
+    let limits = baseLimits(policy, agent);
     let mandates: Mandate[] = [];
-    const intent: CheckoutIntent = { stage, currency, protocol: 'direct', ...(amount === undefined ? {} : { amount }) };
+    const { pathname } = new URL(request.url);
+    const isAcp = /\/checkout_sessions(\/|$)/.test(pathname);
+    const idempotencyKey = request.headers.get('idempotency-key');
+    const intent: CheckoutIntent = {
+      stage,
+      currency,
+      protocol: isAcp ? 'acp' : 'direct',
+      ...(amount === undefined ? {} : { amount }),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    };
     let extras: Pick<Decision, 'payment' | 'risk'> = {};
     let idempotency: { key: string; fingerprint: string } | undefined;
 
@@ -245,6 +329,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       if (idempotency) {
         await store.saveIdempotent(idempotency.key, { fingerprint: idempotency.fingerprint, decision }, nowMs + IDEMPOTENCY_TTL_MS);
       }
+      account?.report(toDecisionEvent(decision));
       try {
         options.onDecision?.(decision);
       } catch {
@@ -257,14 +342,35 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       status: RejectDecision['status'],
       code: RejectCode,
       reason: string,
+      details?: Record<string, unknown>,
     ) => {
       checks.push({ check, passed: false, detail: reason });
-      return finish({ outcome: 'reject', status, code, reason });
+      return finish({ outcome: 'reject', status, code, reason, ...(details ? { details } : {}) });
     };
+
+    // Before the checks: is the request well-formed for its protocol? (ACP)
+    if (isAcp) {
+      const version = request.headers.get('api-version');
+      if (version === null || !acpVersions.includes(version)) {
+        return reject(
+          'protocol',
+          400,
+          version === null ? 'missing_api_version' : 'unsupported_api_version',
+          version === null ? 'API-Version header is required' : `API-Version ${version} is not supported`,
+          { supported_versions: acpVersions },
+        );
+      }
+      if (request.method === 'POST' && !idempotencyKey) {
+        return reject('protocol', 400, 'idempotency_key_required', 'Idempotency-Key header is required on all POST requests');
+      }
+      checks.push({ check: 'protocol', passed: true, detail: `ACP ${version}` });
+    }
 
     // 1. Rate limit (checkout attempts only: browsing a catalogue is not throttled here).
     const { rateLimit } = policy;
-    if (stage === 'checkout') {
+    if (rateLimit === false) {
+      checks.push({ check: 'rate_limit', passed: true, detail: 'Turned off in the policy' });
+    } else if (stage === 'checkout') {
       if ((await store.blockedUntil(clientKey)) > nowMs) {
         return reject('rate_limit', 429, 'rate_limited', 'Too many attempts. Blocked for now.');
       }
@@ -286,12 +392,10 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     const body = evaluateOptions.body !== undefined ? evaluateOptions.body : await readJsonBody(request);
 
     // A repeated Idempotency-Key gets the first decision back, before anything is counted twice.
-    const idempotencyKey = request.headers.get('idempotency-key');
+    // Keys are scoped to the client and the endpoint: the same key on another path is unrelated.
     if (stage === 'checkout' && idempotencyKey) {
-      const key = `${clientKey}|${idempotencyKey}`;
-      const fingerprint = await sha256(
-        canonicalJson([request.method, new URL(request.url).pathname, body ?? null, amount, currency]),
-      );
+      const key = `${clientKey}|${request.method} ${pathname}|${idempotencyKey}`;
+      const fingerprint = await sha256(canonicalJson([body ?? null, amount, currency]));
       const stored = await store.getIdempotent(key, nowMs);
       if (stored?.fingerprint === fingerprint) return { ...stored.decision, replayed: true };
       if (stored) {
@@ -302,7 +406,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
 
     // 2. Who are you?
     agent = await identify(request, evaluateOptions.abortSignal);
-    limits = baseLimits(agent);
+    limits = baseLimits(policy, agent);
     if (agent.status === 'invalid') {
       if (stage !== 'checkout' && policy.badSignatureWhileBrowsing === 'allow') {
         checks.push({ check: 'identity', passed: false, detail: `${agent.reason}. The catalogue and cart stay open.` });
@@ -316,7 +420,6 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     if (reading.bindingError) return reject('identity', 401, 'body_binding_mismatch', reading.bindingError);
     intent.protocol = reading.protocol;
     if (reading.sessionId) intent.sessionId = reading.sessionId;
-    if (idempotencyKey) intent.idempotencyKey = idempotencyKey;
     if (reading.payment) extras = { ...extras, payment: reading.payment };
     mandates = [...reading.mandates, ...(evaluateOptions.mandates ?? [])];
     checks.push({
@@ -329,7 +432,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     });
 
     // 3. Stage: is this signature tag allowed here?
-    if (agent.status === 'verified' && !profiles[agent.tag]?.stages.includes(stage)) {
+    if (agent.status === 'verified' && !findSignatureProfile(profiles, agent.tag)?.profile.stages.includes(stage)) {
       return reject('stage', 403, 'tag_not_allowed', `A ${agent.tag} signature cannot be used at the ${stage} stage`);
     }
     checks.push({ check: 'stage', passed: true, detail: stage });
@@ -356,11 +459,15 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     }
     checks.push({ check: 'rules', passed: true, detail: `Needs approval: ${ruling.reason}` });
 
-    // 5. Risk: advisory, grey cases only.
+    // 5. Risk: advisory, grey cases only. A hook that fails or is slow is skipped, never waited on.
     if (options.risk) {
-      const risk = await options.risk({ agent, intent, mandates });
-      extras = { ...extras, risk };
-      checks.push({ check: 'risk', passed: true, detail: `Score ${risk.score}: ${risk.note}` });
+      const assessed = await assessRisk(options.risk, { agent, intent, mandates }, options.riskTimeoutMs ?? 2000);
+      if ('risk' in assessed) {
+        extras = { ...extras, risk: assessed.risk };
+        checks.push({ check: 'risk', passed: true, detail: `Score ${assessed.risk.score}: ${assessed.risk.note}` });
+      } else {
+        checks.push({ check: 'risk', passed: false, detail: `${assessed.failure}. Skipped: the risk hook is advisory.` });
+      }
     }
     return finish({ outcome: 'needs_approval', reason: ruling.reason });
   }
@@ -372,7 +479,13 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
   };
 
   return {
-    policy,
+    get policy() {
+      return currentPolicy;
+    },
+    updatePolicy(next) {
+      currentPolicy = definePolicy(next); // throws before anything changes
+      return currentPolicy;
+    },
     evaluate,
     identify: (request, identifyOptions) => identify(request, identifyOptions?.abortSignal),
 
@@ -386,7 +499,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
         attemptId: decision.attemptId,
         status: 'pending',
         createdAt: new Date(nowMs).toISOString(),
-        expiresAt: new Date(nowMs + policy.approvalTimeoutMs).toISOString(),
+        expiresAt: new Date(nowMs + currentPolicy.approvalTimeoutMs).toISOString(),
         decision,
       };
       await store.saveApproval(approval);
@@ -408,6 +521,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
         ...(resolveOptions.method === undefined ? {} : { method: resolveOptions.method }),
       };
       await store.saveApproval(resolved);
+      account?.report({ type: 'approval', attemptId: resolved.attemptId, at: resolved.resolvedAt ?? '', approvalId: resolved.id, status: resolved.status });
       return resolved;
     },
     listApprovals: async (limit) => (await store.listApprovals(limit)).map(asOfNow),

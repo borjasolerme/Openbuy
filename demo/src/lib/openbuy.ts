@@ -1,53 +1,47 @@
-import { createOpenbuy, definePolicy, generateReceiptKey, money, type Openbuy, type SignedReceipt } from '@openbuy/merchant';
+import { createOpenbuy, generateReceiptKey, type Openbuy, type SignedReceipt } from '@openbuy/merchant';
 import { createTestAgent, type TestAgent } from '@openbuy/merchant/testing';
+import { accountById } from './platform';
 import { MERCHANT } from './products';
 
 /**
- * The demo store's rules, set in code. This is the part a store writes:
- * how much to accept, and when to ask the person.
+ * The demo store: a small store that uses the SDK exactly as a customer would,
+ * connected to an Openbuy account with that account's API key. Each account
+ * gets its own copy, so its guardrails and activity are its own.
  */
-export const POLICY = definePolicy({
-  version: 'demo-2026-12',
-  // Agents whose signature verifies.
-  verified: {
-    autoApproveMax: money(300), // up to €300: pay at once
-    blockAbove: money(500), // above €500: blocked. In between: ask the person
-    monthlyLimit: money(1000),
-  },
-  // Agents that send no signature (Claude today): never without asking, and lower limits.
-  unknown: {
-    autoApproveMax: money(0),
-    blockAbove: money(300),
-    monthlyLimit: money(300),
-  },
-  currencies: ['EUR'],
-  approvalTimeoutMs: 10 * 60_000, // 402 if the person doesn't answer in 10 minutes
-  rateLimit: { max: 5, windowMs: 10_000, blockMs: 60_000 },
-});
-
-interface Demo {
+export interface DemoStore {
   openbuy: Openbuy;
-  /** A trusted agent that signs like ChatGPT does (Web Bot Auth), for the "Buy signed" button. */
+  /** A trusted agent that signs like ChatGPT does (Web Bot Auth), for "Buy signed". */
   agent: TestAgent;
-  /** Receipts by attempt id. In memory: the demo has no database. */
+  /** Receipts by attempt id. In memory: the demo store has no database. */
   receipts: Map<string, SignedReceipt>;
 }
 
-async function createDemo(): Promise<Demo> {
+async function createDemoStore(apiKey: string, origin: string): Promise<DemoStore> {
   const agent = await createTestAgent({ origin: 'https://demo-agent.openbuy.dev', name: 'Demo agent' });
   const { privateJwk } = await generateReceiptKey();
   const openbuy = createOpenbuy({
     merchant: MERCHANT,
-    policy: POLICY,
+    // The account's guardrails, from the dashboard, refreshed every 2 s so a
+    // change is visible at once in the demo. A real store can keep the default minute.
+    account: { apiKey, endpoint: origin, refreshMs: 2_000 },
     trustedAgents: [agent.trusted({ keys: true })],
     receiptSigningKey: privateJwk,
   });
   return { openbuy, agent, receipts: new Map() };
 }
 
-// One SDK client for the whole server process. Its state (limits, approvals,
-// the attempt log) is in memory, so keep it across hot reloads in dev.
-// After changing POLICY, restart the dev server.
-const globalForDemo = globalThis as typeof globalThis & { openbuyDemo?: Promise<Demo> };
+// One store per account for the whole server process, kept across hot reloads in dev.
+const globalForDemo = globalThis as typeof globalThis & { openbuyDemoStores?: Map<string, Promise<DemoStore>> };
+const stores = (globalForDemo.openbuyDemoStores ??= new Map());
 
-export const getDemo = (): Promise<Demo> => (globalForDemo.openbuyDemo ??= createDemo());
+/** The demo store of an account, or undefined for an unknown account. */
+export function getDemoStore(accountId: string, origin: string): Promise<DemoStore> | undefined {
+  const account = accountById(accountId);
+  if (!account) return undefined;
+  let store = stores.get(account.id);
+  if (!store) {
+    store = createDemoStore(account.apiKey, origin);
+    stores.set(account.id, store);
+  }
+  return store;
+}
