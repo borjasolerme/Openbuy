@@ -269,7 +269,7 @@ allow or block. Every case in the diagram has a row in the SDK's
 added or removed in the dashboard, which saves them to the account; stores
 using the account's key pick them up at their next refresh. A store that
 prefers to keep its guardrails in its repository can pass them as `policy`
-instead: the Guardrails tab generates that code too (`policyToCode`).
+instead, without connecting an account (see the SDK README).
 
 ### Protocols
 

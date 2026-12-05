@@ -18,7 +18,7 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | `/design-system` | Dev only | Design system showcase. A 404 in a production build |
 | `POST /api/v1/accounts` | Open (demo) | `{ email }` → the account and its API key, created the first time |
 | `GET`, `PUT /api/v1/policy` | API key | The account's guardrails. The SDK reads them; the dashboard saves them |
-| `POST /api/v1/policy/preview` | Open | A draft's code and effect, without saving |
+| `POST /api/v1/policy/preview` | Open | Checks a draft without saving it, so the editor can show mistakes |
 | `GET`, `POST /api/v1/events` | API key | Decisions and approvals: reported by the SDK, read by the dashboard |
 | `/api/demo-store/{accountId}/products` | Open | The demo store's catalogue |
 | `/api/demo-store/{accountId}/checkout` | Open | `POST { productId }`: the demo store's checkout, run by the SDK |
@@ -32,7 +32,7 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | Tab | What |
 | --- | ---- |
 | Activity | Payments waiting for the person (Yes with code `123`, or No), and the log of every attempt with its receipt |
-| Guardrails | Change, add or remove the store's guardrails; see what they do; save; copy the SDK code |
+| Guardrails | Change, add or remove the account's guardrails, and save them |
 | Try it | A small store to buy from as an agent would, signed or unsigned |
 | SDK | How to add the SDK, and what it follows from each protocol, with links |
 

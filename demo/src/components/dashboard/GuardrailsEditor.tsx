@@ -3,11 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import type { AgentLimitsInput, PolicyInput } from '@openbuy/merchant';
-import { Badge, Button, Card, Field, Stack, Text } from '@/components/ui';
-import { CodeBlock } from '@/components/demo/CodeBlock';
+import { Button, Card, Field, Stack, Text } from '@/components/ui';
 import { useAccount } from './AccountContext';
-import type { PolicyView, PreviewRow } from '@/lib/policy-preview';
-import { formatEur } from '@/lib/products';
+import type { PolicyView } from '@/lib/policy-preview';
 import { colors, fontSizes, radii, space } from '@/styles/tokens.stylex';
 
 type Limits = AgentLimitsInput;
@@ -128,45 +126,16 @@ function LimitFields({ limits, onChange, askAlways }: { limits: Limits; onChange
   );
 }
 
-function Preview({ rows }: { rows: PreviewRow[] }) {
-  return (
-    <table {...stylex.props(styles.table)}>
-      <thead>
-        <tr>
-          <th {...stylex.props(styles.cell, styles.head)}>Price</th>
-          <th {...stylex.props(styles.cell, styles.head)}>Verified agent</th>
-          <th {...stylex.props(styles.cell, styles.head)}>Unknown agent</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.amount}>
-            <td {...stylex.props(styles.cell)}>{formatEur(row.amount)}</td>
-            <td {...stylex.props(styles.cell)}>
-              <Badge tone={row.verified.tone}>{row.verified.label}</Badge>
-            </td>
-            <td {...stylex.props(styles.cell)}>
-              <Badge tone={row.unknown.tone}>{row.unknown.label}</Badge>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
 /**
- * The store's guardrails: change, add or remove them, see what they do, save
- * them to the running store, and copy the SDK code that sets the same policy.
+ * The account's guardrails: change, add or remove them, and save them. Every
+ * store connected with the account's API key applies them at its next refresh.
  */
 export function GuardrailsEditor() {
   const { headers } = useAccount();
   const [draft, setDraft] = useState<PolicyInput | null>(null);
-  const [view, setView] = useState<PolicyView | null>(null);
   const [saved, setSaved] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string>('');
-  const [copied, setCopied] = useState(false);
   const previewRequest = useRef(0);
 
   // Load the account's guardrails, filled in with the defaults for anything not set.
@@ -176,13 +145,12 @@ export function GuardrailsEditor() {
       const loaded = (await (
         await fetch('/api/v1/policy/preview', { method: 'POST', headers, body: JSON.stringify(stored) })
       ).json()) as PolicyView;
-      setView(loaded);
       setDraft(loaded.policy);
       setSaved(JSON.stringify(loaded.policy));
     })();
   }, [headers]);
 
-  // Re-check the draft and refresh its code and preview shortly after each change.
+  // Check the draft with the SDK shortly after each change, so a mistake shows before saving.
   useEffect(() => {
     if (!draft) return;
     const request = ++previewRequest.current;
@@ -191,7 +159,6 @@ export function GuardrailsEditor() {
       const body = (await response.json()) as PolicyView & { error?: { message: string } };
       if (request !== previewRequest.current) return; // a newer edit is already being checked
       if (response.ok) {
-        setView(body);
         setError(null);
       } else {
         setError(friendly(body.error?.message ?? 'These guardrails are not valid'));
@@ -200,7 +167,7 @@ export function GuardrailsEditor() {
     return () => clearTimeout(timer);
   }, [draft, headers]);
 
-  if (!draft || !view) {
+  if (!draft) {
     return (
       <Text size="sm" tone="tertiary">
         Loading…
@@ -226,7 +193,6 @@ export function GuardrailsEditor() {
       setError(friendly(body.error?.message ?? 'Could not save'));
       return;
     }
-    setView(body);
     setDraft(body.policy);
     setSaved(JSON.stringify(body.policy));
     setError(null);
@@ -237,8 +203,7 @@ export function GuardrailsEditor() {
     <Stack gap="lg">
       <Text tone="secondary">
         Change, add or remove your guardrails. They are saved to your account, and every store that uses the SDK with
-        your API key applies them, with no deploy. The code at the bottom is the same policy, if you prefer to keep it
-        in your repository instead.
+        your API key applies them, with no deploy.
       </Text>
 
       <Group title="Verified agents" hint="Agents whose signature checks out.">
@@ -380,38 +345,6 @@ export function GuardrailsEditor() {
           {error ?? status}
         </Text>
       </Stack>
-
-      <Group
-        title="What these guardrails do"
-        hint={
-          error
-            ? 'Fix the problem above to update this.'
-            : `Worked out by the SDK from the guardrails ${dirty ? 'as edited, not saved yet' : 'above'}, for a first purchase this month. It doesn’t include rules for one agent, money already spent, or mandates.`
-        }
-      >
-        <Preview rows={view.preview} />
-      </Group>
-
-      <Group
-        title="The same guardrails in code"
-        hint="Optional. Pass it as `policy` when you create the client: it applies until your account's guardrails are first read, or always if you don't connect an account."
-      >
-        <CodeBlock label="Generated policy code">{view.code}</CodeBlock>
-        <div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              void navigator.clipboard.writeText(view.code).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-              });
-            }}
-          >
-            {copied ? 'Copied' : 'Copy code'}
-          </Button>
-        </div>
-      </Group>
     </Stack>
   );
 }
@@ -461,23 +394,5 @@ const styles = stylex.create({
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: colors.border,
-  },
-  table: {
-    width: '100%',
-    borderCollapse: 'collapse',
-  },
-  cell: {
-    paddingBlock: space.xs,
-    paddingInlineEnd: space.md,
-    textAlign: 'start',
-    fontSize: fontSizes.sm,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: colors.border,
-  },
-  head: {
-    borderTopWidth: 0,
-    fontWeight: 500,
-    color: colors.textSecondary,
   },
 });
