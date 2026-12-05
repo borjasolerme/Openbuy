@@ -60,9 +60,11 @@ export class KeyDirectory {
     });
     if (!response.ok) throw new Error(`Key directory ${url} answered ${response.status}`);
 
-    const body = (await response.json()) as { keys?: unknown };
+    // `keys` is the JWK Set of a key directory or a UCP profile. Earlier UCP profiles called it `signing_keys`.
+    const body = (await response.json()) as { keys?: unknown; signing_keys?: unknown };
+    const listed = Array.isArray(body.keys) ? body.keys : Array.isArray(body.signing_keys) ? body.signing_keys : [];
     const keys = new Map<string, JsonWebKey>();
-    for (const jwk of Array.isArray(body.keys) ? (body.keys as JsonWebKey[]) : []) {
+    for (const jwk of listed as JsonWebKey[]) {
       try {
         keys.set(await jwkThumbprint(jwk), jwk);
         // Registries that hand out their own key ids list them as `kid`.
