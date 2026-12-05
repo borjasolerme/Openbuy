@@ -20,6 +20,8 @@ Nothing has been published to npm yet. This is what the first release will conta
 - `account` option: read the guardrails from an Openbuy account (cached,
   refreshed every minute, falling back to `policy` when Openbuy is unreachable)
   and report each decision and approval to its dashboard.
+- `evaluate` options `description` (what is bought) and `location` (where the
+  request came from), reported to the dashboard.
 - `openbuy.updatePolicy()` to change guardrails while running, `policyToCode()`
   to generate the code for a policy, and `policyToInput()` for its JSON form.
 - ACP conformance in `evaluate()`: a supported `API-Version` and, on POST, an

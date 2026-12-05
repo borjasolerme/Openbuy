@@ -11,8 +11,8 @@ export interface Store {
   lat: number;
   lon: number;
   /**
-   * True for the demo store: its attempts are simulated until real ones are
-   * recorded (see recordAttempt in attempts.server.ts).
+   * True for the demo store: simulated attempts keep it busy, alongside the
+   * real ones its SDK reports.
    */
   simulated: boolean;
 }
@@ -34,15 +34,19 @@ function hashId(text: string) {
   return (h >>> 0).toString(36);
 }
 
+/** The globe's store id for an account's email. The platform records reported decisions under it. */
+export const storeIdForEmail = (email: string) =>
+  email.trim().toLowerCase() === DEMO_ACCOUNT.email ? DEMO_STORE.id : `store-${hashId(email.trim().toLowerCase())}`;
+
 /**
  * The demo account runs the demo store. Any other account gets its own empty
- * store (same location) until real checkouts reach it.
+ * store (same location) until its SDK reports checkouts.
  */
 export function storeForUser(user: User): Store {
   if (user.email === DEMO_ACCOUNT.email) return DEMO_STORE;
   return {
     ...DEMO_STORE,
-    id: `store-${hashId(user.email)}`,
+    id: storeIdForEmail(user.email),
     name: `${user.name}'s store`,
     simulated: false,
   };

@@ -94,6 +94,22 @@ describe('connecting to an Openbuy account', () => {
     expect((await openbuy.evaluate(await agent.sign(checkout()), { amount: money(100) })).outcome).toBe('needs_approval');
   });
 
+  it('reports what was bought and where the request came from', async () => {
+    const { openbuy, platform } = await setup();
+    await openbuy.evaluate(checkout(), {
+      amount: money(20),
+      description: 'Mechanical keyboard',
+      location: { country: 'US', city: 'San Francisco', lat: 37.77, lon: -122.42 },
+    });
+    await flush();
+    expect(platform.events.at(-1)).toMatchObject({
+      type: 'decision',
+      description: 'Mechanical keyboard',
+      location: { country: 'US', city: 'San Francisco', lat: 37.77, lon: -122.42 },
+      agentStatus: 'unknown',
+    });
+  });
+
   it('reports decisions and approvals to the dashboard, without payment credentials', async () => {
     const { openbuy, platform, buy } = await setup();
     const decision = await buy(money(450));

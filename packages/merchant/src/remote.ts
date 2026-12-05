@@ -1,5 +1,5 @@
 import type { Approval } from './approvals.ts';
-import type { Decision } from './model.ts';
+import type { Decision, RequestLocation } from './model.ts';
 import { definePolicy, type Policy, type PolicyInput } from './policy.ts';
 
 /**
@@ -29,6 +29,8 @@ export interface DecisionEvent {
   at: string;
   agent: string;
   agentStatus: Decision['agent']['status'];
+  /** Host of the verified agent's Signature-Agent, e.g. "chatgpt.com". */
+  agentOrigin?: string;
   protocol?: string;
   stage: Decision['intent']['stage'];
   amount?: number;
@@ -38,6 +40,10 @@ export interface DecisionEvent {
   code?: string;
   reason?: string;
   policyVersion: string;
+  /** What was being bought, from `evaluate`'s `description`. */
+  description?: string;
+  /** Where the request came from, from `evaluate`'s `location`. */
+  location?: RequestLocation;
 }
 
 /** What is sent to the dashboard when the person answers (or doesn't). */
@@ -60,6 +66,7 @@ export function toDecisionEvent(decision: Decision): DecisionEvent {
     agent: agent.status === 'verified' ? agent.name : agent.status === 'unknown' ? 'Unknown agent' : 'Invalid signature',
     agentStatus: agent.status,
     ...(agent.status === 'verified' ? { protocol: agent.protocol } : {}),
+    ...(agent.status === 'verified' && agent.origin ? { agentOrigin: new URL(agent.origin).host } : {}),
     stage: intent.stage,
     ...(intent.amount === undefined ? {} : { amount: intent.amount }),
     currency: intent.currency,
@@ -67,6 +74,8 @@ export function toDecisionEvent(decision: Decision): DecisionEvent {
     ...(decision.outcome === 'reject' ? { status: decision.status, code: decision.code } : {}),
     ...(decision.outcome === 'allow' ? {} : { reason: decision.reason }),
     policyVersion: decision.policyVersion,
+    ...(intent.description ? { description: intent.description } : {}),
+    ...(decision.location ? { location: decision.location } : {}),
   };
 }
 

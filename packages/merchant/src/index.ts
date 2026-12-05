@@ -35,6 +35,7 @@ export type {
   PaymentCredential,
   RejectCode,
   RejectDecision,
+  RequestLocation,
   RiskAssessment,
   Stage,
 } from './model.ts';

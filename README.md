@@ -317,8 +317,9 @@ npm run typecheck   # all workspaces
 (`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), or sign up
 to get a fresh account. The dashboard has five tabs:
 
-1. **Globe:** a 3D globe of the store's transactions, with a live log. For the
-   demo store it shows simulated traffic, decided by the SDK's own rules.
+1. **Globe:** a 3D globe of the store's transactions, with a live log. Every
+   checkout your stores report through the SDK lands on it. The demo store
+   also shows simulated traffic, decided by the SDK's own rules.
 2. **Try it:** a small demo store connected to your account with the SDK, as a
    company's store would be. Press "Buy signed" on each product: with the
    default guardrails the €120 keyboard pays at once, the €340 headphones need
@@ -409,12 +410,18 @@ How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
 
 **Data.** There's no database yet: attempts live in memory in the server
 process (`attempts.server.ts`) and reset on restart. The demo account runs the
-demo store, whose attempts are **simulated** (labelled "Simulated data") by a
-generator decided by the SDK's own `decideCheckout` with the default
-guardrails, and that only runs while someone watches. Other accounts get their
-own empty store. The globe is not yet fed by the SDK's reports (the Activity
-tab is); connecting it means calling `recordAttempt()` for each reported
-decision. The store API doesn't check who is asking
+demo store, which also shows **simulated** attempts (labelled "Simulated data")
+from a generator decided by the SDK's own `decideCheckout` with the default
+guardrails, running only while someone watches. Other accounts start empty.
+
+**Real attempts come from the SDK.** Every checkout decision a store reports
+(`POST /api/v1/events`) is also put on that account's globe (`recordOnGlobe` in
+`lib/globe-events.ts`), with what was bought (`evaluate`'s `description`) and
+where the request came from (`evaluate`'s `location`). The demo store reads
+the location from the CDN's geolocation headers (Vercel's `x-vercel-ip-*` or
+Cloudflare's `cf-ip*`); on localhost there are none, so the "Try it" agent
+sends a city of its own. A report without a location is drawn from the
+store's own city. The store API doesn't check who is asking
 (demo auth is client-side), so a real backend must authorize it.
 
 To regenerate the country map (Natural Earth, public domain):
@@ -450,7 +457,7 @@ build.
 | SDK: signed receipt and dispute evidence | Done, tested |
 | SDK on npm | Not published |
 | Dashboard: activity, guardrails editor, try it, SDK guide | Working, with a simulated payment |
-| Dashboard: 3D globe with a live log | Working, on simulated attempts; not yet fed by the SDK's reports |
+| Dashboard: 3D globe with a live log | Working: fed by the SDK's reports, plus simulated traffic for the demo store |
 | Accounts and API keys | Working for the demo: accounts in a JSON file, keyed by the email of a client-side login |
 | Dashboard access | Client-side demo login only; the account API checks the key, the demo-store routes check nothing |
 | Payments (OBP, Stripe) | TODO |

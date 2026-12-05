@@ -108,6 +108,17 @@ export interface CheckoutIntent {
   protocol: 'acp' | 'ucp' | 'direct';
   sessionId?: string;
   idempotencyKey?: string;
+  /** What is being bought, as the store described it. Shown in the dashboard. */
+  description?: string;
+}
+
+/** Where an agent's request came from, e.g. from your CDN's IP geolocation. */
+export interface RequestLocation {
+  /** ISO 3166-1 alpha-2, e.g. "US". */
+  country: string;
+  city?: string;
+  lat: number;
+  lon: number;
 }
 
 /** What does the agent pay with? Passed through for the store to charge. */
@@ -155,6 +166,8 @@ interface DecisionBase {
   client: string;
   /** Salted hash of the client IP, when `evaluate` was given `ip`. The IP itself is never kept. */
   ipHash?: string;
+  /** Where the request came from, when `evaluate` was given `location`. */
+  location?: RequestLocation;
   /**
    * True when this is the stored decision for a repeated `Idempotency-Key`.
    * Answer with what you answered the first time: do not charge again.

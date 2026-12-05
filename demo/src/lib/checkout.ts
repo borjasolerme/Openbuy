@@ -1,4 +1,5 @@
 import { type Approval, approvalResponse, type Decision, rejectResponse, type SignedReceipt } from '@openbuy/merchant';
+import { locationFromHeaders } from './geo';
 import type { DemoStore } from './openbuy';
 import { errorResponse } from './platform';
 import { PRODUCTS } from './products';
@@ -34,6 +35,8 @@ export async function handleCheckout(store: DemoStore, request: Request, basePat
     amount: product.price, // always the store's price, never one sent by the agent
     body,
     ip: clientIp(request),
+    description: product.name,
+    location: locationFromHeaders(request.headers),
   });
 
   if (decision.outcome === 'reject') return rejectResponse(decision);

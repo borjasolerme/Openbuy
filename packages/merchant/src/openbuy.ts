@@ -7,6 +7,7 @@ import type {
   Mandate,
   RejectCode,
   RejectDecision,
+  RequestLocation,
   RiskAssessment,
   Stage,
 } from './model.ts';
@@ -116,6 +117,10 @@ export interface EvaluateOptions {
   ip?: string;
   /** Who to rate-limit, if not the IP. Default: one shared bucket. */
   clientKey?: string;
+  /** What is being bought, e.g. the product name. Shown in the dashboard. */
+  description?: string;
+  /** Where the request came from (your CDN's IP geolocation). Shown on the dashboard's globe. */
+  location?: RequestLocation;
   abortSignal?: AbortSignal;
 }
 
@@ -306,6 +311,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       protocol: isAcp ? 'acp' : 'direct',
       ...(amount === undefined ? {} : { amount }),
       ...(idempotencyKey ? { idempotencyKey } : {}),
+      ...(evaluateOptions.description ? { description: evaluateOptions.description } : {}),
     };
     let extras: Pick<Decision, 'payment' | 'risk'> = {};
     let idempotency: { key: string; fingerprint: string } | undefined;
@@ -322,6 +328,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
         checks,
         client: clientKey,
         ...(ipHash === undefined ? {} : { ipHash }),
+        ...(evaluateOptions.location ? { location: evaluateOptions.location } : {}),
         ...extras,
         ...outcome,
       } as Decision;
