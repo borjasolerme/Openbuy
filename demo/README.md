@@ -15,6 +15,7 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | `/` | Public | Homepage: one hero, the SDK install line and protocol links |
 | `/login`, `/signup` | Public | Auth forms; the login page shows the demo account |
 | `/dashboard` | Signed in | The product, in four tabs (below) |
+| `/agent` | Signed in | The shopping agent: chat (Mastra), wallet, bank notifications for approvals |
 | `/design-system` | Dev only | Design system showcase. A 404 in a production build |
 | `POST /api/v1/accounts` | Open (demo) | `{ email }` → the account and its API key, created the first time |
 | `GET`, `PUT /api/v1/policy` | API key | The account's guardrails. The SDK reads them; the dashboard saves them |
@@ -25,15 +26,18 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | `/api/demo-store/{accountId}/checkout/{id}` | Open | `GET`: poll an approval. 202, 200 with the receipt, or 402 |
 | `/api/demo-store/{accountId}/approvals` | Open (demo) | Stands in for the person's bank: `GET` list, `POST { id, answer, code }` |
 | `/api/demo-store/{accountId}/receipts/{id}` | Open (demo) | Dispute evidence (signed receipt) for an attempt |
-| `/api/demo-store/{accountId}/agent` | Open (demo) | `POST { productId, signed }`: buys as an agent would |
+| `GET /api/shops` | Open | The agent's four stores, how each is paid, and whether its payments are set up |
+| `/api/shops/{shopId}/products`, `/checkout`, `/checkout/{id}`, `/approvals` | Open (demo) | A store run by the SDK; the money moves through OBP or Stripe. Connected to `acct_demo` |
+| `POST /api/shops/{stripe store}/webhook` | Stripe signature | Stripe test-mode events (`npm run stripe:listen -w @openbuy/demo`) |
+| `POST`, `GET /api/agent/chat` | API key | The agent's chat (AI SDK stream) and its history from memory. Spends OpenRouter credit |
+| `GET`, `DELETE /api/agent/wallet` | API key | The agent's wallet for a chat session; DELETE starts over |
 
-**The dashboard's tabs** (`/dashboard#activity`, `#guardrails`, `#try`, `#sdk`):
+**The dashboard's tabs** (`/dashboard#activity`, `#guardrails`, `#sdk`):
 
 | Tab | What |
 | --- | ---- |
-| Activity | Payments waiting for the person (Yes with code `123`, or No), and the log of every attempt with its receipt |
+| Activity | The log of every attempt with its receipt |
 | Guardrails | Change, add or remove the account's guardrails, and save them |
-| Try it | A small store to buy from as an agent would, signed or unsigned |
 | SDK | How to add the SDK, and what it follows from each protocol, with links |
 
 **Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
@@ -81,15 +85,18 @@ price, calls `openbuy.evaluate(request, { amount })`, and then:
 The agent polls the `poll` URL it was given: `202` while waiting, `200`
 with the receipt after a Yes, `402` after a No or 10 minutes without an answer.
 
-**The demo agent.** The "Try it" buttons call the demo store's `agent` route,
-which sends the same checkout request a real agent would. "Buy signed" signs it with Web Bot
-Auth as a trusted agent named "Demo agent", using the SDK's test agent; "Buy
-unsigned" sends no signature, like Claude today.
+**The shopping agent.** `/agent` talks to a Mastra agent whose tools send the
+same requests a real agent would, signed with Web Bot Auth as "Openbuy shopping
+agent" (the SDK's test agent, trusted by every store). On localhost there are no
+CDN geolocation headers, so it adds Vercel-style ones from a few cities agents
+run in, for the globe.
 
-**What is simulated.** The payment: no bank or card is charged, and receipts say
-`paymentProvider: "simulated"`. The Activity tab stands in for the person's
-bank, with the sandbox code `123`. Everything else (the checks, the signature,
-the guardrails, the approval and its expiry, the signed receipt) is the real SDK.
+**What is simulated.** The shopper: their bank app is the notification in the
+chat (sandbox code `123`), and their money is the agent's wallet plus an OBP
+sandbox account or Stripe's test card. The payments themselves go through the
+real Open Bank Project sandbox and Stripe test mode, and everything else (the
+checks, the signature, the guardrails, the approval and its expiry, the signed
+receipt) is the real SDK.
 
 Accounts, guardrails and the activity log survive a restart (the JSON file). The
 demo store's pending approvals and receipts are in memory and reset.

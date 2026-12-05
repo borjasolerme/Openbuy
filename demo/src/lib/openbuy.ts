@@ -1,47 +1,89 @@
 import { createOpenbuy, generateReceiptKey, type Openbuy, type SignedReceipt } from '@openbuy/merchant';
 import { createTestAgent, type TestAgent } from '@openbuy/merchant/testing';
-import { accountById } from './platform';
-import { MERCHANT } from './products';
+import { obpRail, simulatedRail, stripeRail } from './payments/rails';
+import type { Payment, PaymentRail } from './payments/types';
+import { accountById, DEMO_ACCOUNT_ID } from './platform';
+import { MERCHANT, PRODUCTS, type Product } from './products';
+import { shopById } from './shops';
 
 /**
- * The demo store: a small store that uses the SDK exactly as a customer would,
- * connected to an Openbuy account with that account's API key. Each account
- * gets its own copy, so its guardrails and activity are its own.
+ * A demo store: a small store that uses the SDK exactly as a customer would,
+ * connected to an Openbuy account with that account's API key, so its
+ * guardrails and activity are the account's.
  */
 export interface DemoStore {
+  merchant: string;
+  products: Product[];
   openbuy: Openbuy;
-  /** A trusted agent that signs like ChatGPT does (Web Bot Auth), for "Buy signed". */
+  /** How the store takes the money once the SDK says yes. */
+  rail: PaymentRail;
+  /** A trusted agent of the store's own (Web Bot Auth), for tests. */
   agent: TestAgent;
-  /** Receipts by attempt id. In memory: the demo store has no database. */
+  /** Receipts and payments by attempt id. In memory: the demo stores have no database. */
   receipts: Map<string, SignedReceipt>;
+  payments: Map<string, Payment>;
+  /** Money held while the person decides (Stripe authorizations), by approval id. */
+  holds: Map<string, Payment>;
 }
 
-async function createDemoStore(apiKey: string, origin: string): Promise<DemoStore> {
+const globalForDemo = globalThis as typeof globalThis & {
+  openbuyDemoStoresV2?: Map<string, Promise<DemoStore>>;
+  openbuyTestAgent?: Promise<TestAgent>;
+};
+
+/**
+ * The shopping agent's identity (the chat on /agent): it signs its requests
+ * with Web Bot Auth, and every demo store trusts it, like a store trusts ChatGPT.
+ */
+export const testAgentIdentity = () =>
+  (globalForDemo.openbuyTestAgent ??= createTestAgent({ origin: 'https://agent.openbuy.dev', name: 'Openbuy shopping agent' }));
+
+async function createDemoStore(
+  apiKey: string,
+  origin: string,
+  merchant: string,
+  products: Product[],
+  rail: PaymentRail,
+): Promise<DemoStore> {
   const agent = await createTestAgent({ origin: 'https://demo-agent.openbuy.dev', name: 'Demo agent' });
+  const testAgent = await testAgentIdentity();
   const { privateJwk } = await generateReceiptKey();
   const openbuy = createOpenbuy({
-    merchant: MERCHANT,
+    merchant,
     // The account's guardrails, from the dashboard, refreshed every 2 s so a
     // change is visible at once in the demo. A real store can keep the default minute.
     account: { apiKey, endpoint: origin, refreshMs: 2_000 },
-    trustedAgents: [agent.trusted({ keys: true })],
+    trustedAgents: [agent.trusted({ keys: true }), testAgent.trusted({ keys: true })],
     receiptSigningKey: privateJwk,
   });
-  return { openbuy, agent, receipts: new Map() };
+  return { merchant, products, openbuy, rail, agent, receipts: new Map(), payments: new Map(), holds: new Map() };
 }
 
-// One store per account for the whole server process, kept across hot reloads in dev.
-const globalForDemo = globalThis as typeof globalThis & { openbuyDemoStores?: Map<string, Promise<DemoStore>> };
-const stores = (globalForDemo.openbuyDemoStores ??= new Map());
+// One store per key for the whole server process, kept across hot reloads in dev.
+const stores = (globalForDemo.openbuyDemoStoresV2 ??= new Map());
 
-/** The demo store of an account, or undefined for an unknown account. */
+function storeOnce(key: string, create: () => Promise<DemoStore>): Promise<DemoStore> {
+  let store = stores.get(key);
+  if (!store) {
+    store = create();
+    store.catch(() => stores.delete(key));
+    stores.set(key, store);
+  }
+  return store;
+}
+
+/** The account's demo store (simulated payment), used by the CLI agent in demo/agent. Undefined for an unknown account. */
 export function getDemoStore(accountId: string, origin: string): Promise<DemoStore> | undefined {
   const account = accountById(accountId);
   if (!account) return undefined;
-  let store = stores.get(account.id);
-  if (!store) {
-    store = createDemoStore(account.apiKey, origin);
-    stores.set(account.id, store);
-  }
-  return store;
+  return storeOnce(account.id, () => createDemoStore(account.apiKey, origin, MERCHANT, PRODUCTS, simulatedRail));
+}
+
+/** One of the agent's stores (pays with OBP or Stripe), connected to the demo account. Undefined for an unknown shop. */
+export function getShopStore(shopId: string, origin: string): Promise<DemoStore> | undefined {
+  const shop = shopById(shopId);
+  const account = accountById(DEMO_ACCOUNT_ID);
+  if (!shop || !account) return undefined;
+  const rail = shop.rail === 'obp' ? obpRail(shop.name) : stripeRail(shop.name);
+  return storeOnce(`shop:${shop.id}`, () => createDemoStore(account.apiKey, origin, shop.name, shop.products, rail));
 }

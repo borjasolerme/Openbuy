@@ -17,3 +17,27 @@ export function locationFromHeaders(headers: Headers): RequestLocation | undefin
   }
   return undefined;
 }
+
+/**
+ * SIMULATED LOCATION: on localhost there are no CDN geolocation headers, so
+ * the demo's agent says where it runs with Vercel-style headers, picked from
+ * a few cities agents run in. A real request gets them from the CDN.
+ */
+const AGENT_CITIES = [
+  { city: 'San Francisco', country: 'US', lat: 37.77, lon: -122.42 },
+  { city: 'New York', country: 'US', lat: 40.71, lon: -74.01 },
+  { city: 'London', country: 'GB', lat: 51.51, lon: -0.13 },
+  { city: 'Berlin', country: 'DE', lat: 52.52, lon: 13.4 },
+  { city: 'Madrid', country: 'ES', lat: 40.42, lon: -3.7 },
+  { city: 'Tokyo', country: 'JP', lat: 35.68, lon: 139.69 },
+];
+
+export function simulatedAgentLocationHeaders(): Record<string, string> {
+  const place = AGENT_CITIES[Math.floor(Math.random() * AGENT_CITIES.length)]!;
+  return {
+    'x-vercel-ip-country': place.country,
+    'x-vercel-ip-city': encodeURIComponent(place.city),
+    'x-vercel-ip-latitude': String(place.lat),
+    'x-vercel-ip-longitude': String(place.lon),
+  };
+}

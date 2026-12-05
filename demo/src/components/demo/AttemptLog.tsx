@@ -63,7 +63,7 @@ export function AttemptLog() {
         </Text>
       ) : decisions.length === 0 ? (
         <Text size="sm" tone="tertiary">
-          No attempts yet. Buy something in “Try it”, or connect your store with the code in the SDK tab.
+          No attempts yet. Shop with the agent at /agent, or connect your store with the code in the SDK tab.
         </Text>
       ) : (
         <Stack as="ul" gap="none" xstyle={styles.list}>

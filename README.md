@@ -314,24 +314,55 @@ npm run typecheck   # all workspaces
 ```
 
 **Try it:** open http://localhost:3000 and log in with the demo account
-(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), or sign up
-to get a fresh account. The dashboard has five tabs:
+(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), or sign up.
+Then open `/agent` to shop with the agent (below) and `/dashboard` to see the
+store owner's side. The dashboard has four tabs:
 
 1. **Globe:** a 3D globe of the store's transactions, with a live log. Every
    checkout your stores report through the SDK lands on it. The demo store
    also shows simulated traffic, decided by the SDK's own rules.
-2. **Try it:** a small demo store connected to your account with the SDK, as a
-   company's store would be. Press "Buy signed" on each product: with the
-   default guardrails the €120 keyboard pays at once, the €340 headphones need
-   the person's OK, and the €650 camera is blocked.
-3. **Activity:** answer «Pay €340.00 to Demo store?» with Yes and the code
-   `123`, or with No. Below is every attempt your stores reported.
-4. **Guardrails:** change, add or remove your guardrails and save them. Buy
-   again in "Try it" a couple of seconds later and the decision follows them.
-5. **SDK:** your API key and the code to connect your own store.
+2. **Activity:** every attempt your stores reported, with its receipt.
+3. **Guardrails:** change, add or remove your guardrails and save them. Ask the
+   agent to buy again a couple of seconds later and the decision follows them.
+4. **SDK:** your API key and the code to connect your own store.
 
-The payment is simulated: no bank or card is involved yet. The demo app's
-routes are listed in [demo/README.md](demo/README.md#routes).
+The demo app's routes are listed in [demo/README.md](demo/README.md#routes).
+
+### The shopping agent (`/agent`)
+
+`/agent` (after logging in) is the shopper's side, apart from the store owner's dashboard: a chat
+with a real agent built with [Mastra](https://mastra.ai) (Agent, tools, Memory
+on LibSQL, streamed to the page with `@mastra/ai-sdk` and AI SDK's `useChat`),
+running `openai/gpt-6-luna` through [OpenRouter](https://openrouter.ai). Ask it
+anything; it can list the stores and products, buy, check your approvals, and
+keep to a wallet (€1,000 to start, shown top right; tell it to change it).
+
+It buys from four stores that run the SDK, all connected to the demo account,
+so every purchase shows up in its Activity and on its globe:
+
+| Store | Pays with | Allowed | Needs the person's OK | Blocked |
+| ----- | --------- | ------- | --------------------- | ------- |
+| Northwind Books, Green Market | [Open Bank Project](https://apiexplorer-ii-sandbox.openbankproject.com) sandbox: `SANDBOX_TAN` transfer from the shopper's account to the store's | Transfer at once | Nothing moves until Yes; then the transfer | Nothing sent |
+| Volt Electronics, Trailhead Outdoor | [Stripe](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method) test mode: PaymentIntent with Stripe's test Visa | Charged at once | Card authorized (a hold); captured on Yes, cancelled on No or no answer | Nothing sent |
+
+The agent signs every request with Web Bot Auth, and the stores trust its key,
+the way a store trusts ChatGPT. When a purchase needs your OK, a bank
+notification appears in the chat: answer with the code `123`.
+
+Secrets go in `demo/.env.local`, which git ignores. Copy
+[`.env.example`](.env.example) there and fill it in:
+
+1. **OpenRouter:** `OPENROUTER_API_KEY`.
+2. **Stripe:** the test-mode secret key (`sk_test_…`) of your sandbox as
+   `STRIPE_SECRET_KEY`. For the webhook, run `npm run stripe:listen -w @openbuy/demo` and
+   put the `whsec_…` it prints in `STRIPE_WEBHOOK_SECRET`.
+3. **Open Bank Project:** register an app at
+   [the sandbox portal](https://apisandbox-portal.openbankproject.com/consumers/register)
+   and set `OBP_CONSUMER_KEY`, `OBP_USERNAME` and `OBP_PASSWORD` (Direct Login).
+   Then run `npm run obp:setup -w @openbuy/demo`: it creates a demo bank you own, a
+   shopper account with €10,000 and a store account, and saves their ids.
+
+Restart `npm run dev` after changing `demo/.env.local`.
 
 Run the agent (needs `ANTHROPIC_API_KEY` and the demo app running):
 
@@ -364,15 +395,22 @@ packages/merchant/              @openbuy/merchant, the SDK the store installs
 demo/                           Next.js app: public site, demo store, bank page, dashboard
   src/app/page.tsx              homepage
   src/app/(auth)/               login, signup
-  src/app/(app)/dashboard/      the product: one page with Globe, Activity, Guardrails, Try it and SDK tabs
+  src/app/(app)/dashboard/      the product: one page with Globe, Activity, Guardrails and SDK tabs
+  src/app/(app)/agent/          the shopping agent's chat (signed in)
   src/app/(app)/design-system/  design system showcase, served in development only
   src/app/api/v1/               platform API: accounts, policy, events (what the SDK talks to)
   src/app/api/demo-store/       the demo store, one per account: products, checkout, approvals, receipts
+  src/app/api/shops/            the agent's stores (OBP or Stripe): products, checkout, approvals, Stripe webhook
+  src/app/api/agent/            the agent's chat (Mastra stream + memory) and wallet
   src/app/api/stores/           the globe's attempt log (GET) and live stream (Server-Sent Events)
   src/components/dashboard/     the dashboard's tabs: StoreDashboard and Globe (three.js), guardrails editor, …
   src/lib/platform.ts           accounts, API keys, guardrails and events (a JSON file, for the demo)
   src/lib/openbuy.ts            the demo store's SDK client, connected to an account
   src/lib/checkout.ts           the store's checkout: run the SDK, then pay, ask or refuse
+  src/lib/payments/             payment rails: simulated, Open Bank Project (Direct Login, SANDBOX_TAN), Stripe
+  src/mastra/                   Mastra instance, the shopping agent (memory) and its tools (sign every request)
+  src/lib/shops.ts, wallet.ts   the four stores and their catalogues; the agent's wallet
+  scripts/obp-setup.ts          npm run obp:setup: creates the OBP demo bank and accounts
   src/lib/attempts.server.ts    the globe's in-memory attempt log and its simulator
   public/globe/                 countries.png + countries.json for the globe (built by scripts/build-globe-map.mjs)
   src/styles/, src/components/  design system (see demo/README.md)
@@ -419,7 +457,7 @@ guardrails, running only while someone watches. Other accounts start empty.
 `lib/globe-events.ts`), with what was bought (`evaluate`'s `description`) and
 where the request came from (`evaluate`'s `location`). The demo store reads
 the location from the CDN's geolocation headers (Vercel's `x-vercel-ip-*` or
-Cloudflare's `cf-ip*`); on localhost there are none, so the "Try it" agent
+Cloudflare's `cf-ip*`); on localhost there are none, so the shopping agent
 sends a city of its own. A report without a location is drawn from the
 store's own city. The store API doesn't check who is asking
 (demo auth is client-side), so a real backend must authorize it.
@@ -456,10 +494,10 @@ build.
 | SDK: approvals (Yes, No, no answer in 10 min) | Done, tested |
 | SDK: signed receipt and dispute evidence | Done, tested |
 | SDK on npm | Not published |
-| Dashboard: activity, guardrails editor, try it, SDK guide | Working, with a simulated payment |
+| Dashboard: globe, activity, guardrails editor, SDK guide | Working |
 | Dashboard: 3D globe with a live log | Working: fed by the SDK's reports, plus simulated traffic for the demo store |
 | Accounts and API keys | Working for the demo: accounts in a JSON file, keyed by the email of a client-side login |
 | Dashboard access | Client-side demo login only; the account API checks the key, the demo-store routes check nothing |
-| Payments (OBP, Stripe) | TODO |
+| Payments (OBP, Stripe) | The agent's stores: OBP sandbox transfers, Stripe test-mode PaymentIntents with holds |
 | Design system, homepage, login, signup | Done (demo auth + demo account) |
-| Mastra agent | Lists products, checks out and checks the approval; unsigned |
+| Mastra agent | `/agent`: memory, wallet, signed requests (Web Bot Auth), buys from the OBP and Stripe stores. CLI agent in `demo/agent`: unsigned |

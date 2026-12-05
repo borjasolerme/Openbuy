@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, Field, Stack, Text } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
-import { useAccount } from '@/components/dashboard/AccountContext';
 import { formatEur } from '@/lib/products';
 
 type ApprovalRow = {
   id: string;
+  /** The store's approvals endpoint, where the answer goes. */
+  endpoint: string;
   status: 'pending' | 'approved' | 'declined' | 'expired';
   merchant: string;
   amount: number;
@@ -22,19 +24,42 @@ const STATUS: Record<Exclude<ApprovalRow['status'], 'pending'>, { label: string;
 };
 
 /**
- * Payments waiting for the person's Yes or No. In real life this is the
- * person's bank, on their phone; here it stands in for it.
+ * Payments waiting for the person's Yes or No, from the approvals endpoints
+ * of one or more stores. In real life this is the person's bank app, on their
+ * phone; here it stands in for it.
  */
-export function PendingApprovals() {
-  const { accountId } = useAccount();
+export function ApprovalList({
+  endpoints,
+  empty,
+  pendingOnly = false,
+  frame,
+}: {
+  endpoints: string[];
+  /** Shown when nothing is waiting; null shows nothing. */
+  empty: ReactNode;
+  /** Only payments still waiting for an answer (the chat shows them like a bank notification). */
+  pendingOnly?: boolean;
+  /** Style of a frame drawn around the list, only while it has something to show (e.g. a popup). */
+  frame?: stylex.StyleXStyles;
+}) {
   const [approvals, setApprovals] = useState<ApprovalRow[] | null>(null);
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const key = endpoints.join(' ');
   const load = useCallback(async () => {
-    const response = await fetch(`/api/demo-store/${accountId}/approvals`);
-    setApprovals(((await response.json()) as { approvals: ApprovalRow[] }).approvals);
-  }, [accountId]);
+    const lists = await Promise.all(
+      key.split(' ').filter(Boolean).map(async (endpoint) => {
+        const response = await fetch(endpoint);
+        if (!response.ok) return [];
+        const { approvals: rows } = (await response.json()) as { approvals: Omit<ApprovalRow, 'endpoint'>[] };
+        return rows.map((row) => ({ ...row, endpoint }));
+      }),
+    );
+    // Waiting ones first, then the most recent answers.
+    const rows = lists.flat().sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.expiresAt.localeCompare(a.expiresAt));
+    setApprovals((pendingOnly ? rows.filter((r) => r.status === 'pending') : rows).slice(0, 8));
+  }, [key, pendingOnly]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- load after mount, then poll
@@ -43,34 +68,28 @@ export function PendingApprovals() {
     return () => clearInterval(timer);
   }, [load]);
 
-  async function answer(id: string, yes: boolean) {
-    const response = await fetch(`/api/demo-store/${accountId}/approvals`, {
+  async function answer({ id, endpoint }: ApprovalRow, yes: boolean) {
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ id, answer: yes ? 'yes' : 'no', code: codes[id] ?? '' }),
     });
     const body = (await response.json()) as { error?: { message: string } };
-    setErrors((current) => ({ ...current, [id]: response.ok ? '' : (body.error?.message ?? 'Something went wrong') }));
+    setErrors((current) => ({ ...current, [id]: response.ok ? '' : (body.error?.message ?? 'Your answer was not sent. Try again.') }));
     await load();
   }
 
-  if (approvals === null) {
-    return (
-      <Text size="sm" tone="tertiary">
-        Loading…
-      </Text>
-    );
-  }
+  if (approvals === null) return null;
   if (approvals.length === 0) {
+    if (empty === null) return null;
     return (
       <Text size="sm" tone="tertiary">
-        Nothing waiting. In “Try it”, buy the €340 headphones signed: with the default guardrails the agent may not
-        spend that alone, so the person is asked here.
+        {empty}
       </Text>
     );
   }
 
-  return (
+  const list = (
     <Stack gap="sm">
       {approvals.map((approval) => (
         <Card key={approval.id} variant="panel" padding="md">
@@ -94,8 +113,8 @@ export function PendingApprovals() {
                 {...(errors[approval.id] ? { error: errors[approval.id] } : {})}
               />
               <Stack direction="row" gap="sm">
-                <Button onClick={() => void answer(approval.id, true)}>Yes</Button>
-                <Button variant="secondary" onClick={() => void answer(approval.id, false)}>
+                <Button onClick={() => void answer(approval, true)}>Yes</Button>
+                <Button variant="secondary" onClick={() => void answer(approval, false)}>
                   No
                 </Button>
               </Stack>
@@ -111,5 +130,12 @@ export function PendingApprovals() {
         </Card>
       ))}
     </Stack>
+  );
+  return frame ? (
+    <div role="region" aria-label="Your bank" {...stylex.props(frame)}>
+      {list}
+    </div>
+  ) : (
+    list
   );
 }

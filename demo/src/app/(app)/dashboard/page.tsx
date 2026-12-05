@@ -5,13 +5,11 @@ import { DashboardTabs } from '@/components/dashboard/DashboardTabs';
 import { GuardrailsEditor } from '@/components/dashboard/GuardrailsEditor';
 import { SdkGuide } from '@/components/dashboard/SdkGuide';
 import { StoreDashboard } from '@/components/dashboard/StoreDashboard';
-import { TryIt } from '@/components/dashboard/TryIt';
 import { DemoPage } from '@/components/demo/DemoPage';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
-// The whole product in one place: transactions on the globe, what happened, the guardrails,
-// a store to try them on, and the SDK.
+// The whole product in one place: transactions on the globe, what happened, the guardrails, and the SDK.
 export default function DashboardPage() {
   return (
     <DemoPage eyebrow="Dashboard" title="Your store" size="lg">
@@ -21,7 +19,6 @@ export default function DashboardPage() {
             { id: 'globe', label: 'Globe', content: <StoreDashboard /> },
             { id: 'activity', label: 'Activity', content: <Activity /> },
             { id: 'guardrails', label: 'Guardrails', content: <GuardrailsEditor /> },
-            { id: 'try', label: 'Try it', content: <TryIt /> },
             { id: 'sdk', label: 'SDK', content: <SdkGuide /> },
           ]}
         />
