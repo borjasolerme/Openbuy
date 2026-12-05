@@ -9,11 +9,14 @@
     "demo/agent"
   ],
   "scripts": {
-    "dev": "npm run dev -w @openbuy/demo",
-    "build": "npm run build -w @openbuy/demo",
+    "dev": "npm run build:sdk && npm run dev -w @openbuy/demo",
+    "dev:sdk": "npm run dev -w @openbuy/merchant",
+    "build": "npm run build:sdk && npm run build -w @openbuy/demo",
+    "build:sdk": "npm run build -w @openbuy/merchant",
+    "test": "npm test -w @openbuy/merchant",
     "lint": "npm run lint -w @openbuy/demo",
     "agent": "npm run start -w @openbuy/demo-agent --",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run build:sdk && npm run typecheck --workspaces --if-present"
   },
   "engines": {
     "node": ">=22"

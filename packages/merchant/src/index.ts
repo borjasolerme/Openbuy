@@ -1,68 +1,72 @@
 /**
- * @openbuy/merchant — skeleton.
+ * @openbuy/merchant — the SDK a store installs to accept purchases from AI agents.
  *
- * The SDK the store installs: 5 checks on the store's server + a signed receipt.
- * It only uses web-standard Request/Response, so it can run in Next.js, Hono, Bun or Express.
- * Nothing is implemented yet: this file fixes the shape and the numbers from the diagram.
+ * It answers five questions about every request, whatever protocol it uses:
+ * who is the agent, which customer is it acting for, what did the person
+ * authorize, how is the checkout done, and what does it pay with.
  */
+export { createOpenbuy, detectStage, rejectResponse } from './openbuy.ts';
+export type { EvaluateOptions, Openbuy, OpenbuyOptions, RiskContext } from './openbuy.ts';
 
-export type Stage = 'browse' | 'cart' | 'checkout';
+// Policy: how much to accept and when to ask the person
+export { decideCheckout, DEFAULT_POLICY, definePolicy, money, policyToCode, policyToInput } from './policy.ts';
+export type {
+  AgentLimits,
+  AgentLimitsInput,
+  CheckoutFacts,
+  CheckoutRuling,
+  Policy,
+  PolicyInput,
+  RateLimitOptions,
+} from './policy.ts';
 
-/** Amounts in cents. */
-export interface SpendingRules {
-  /** ≤ this pays at once. */
-  autoApproveMax: number;
-  /** Above this is blocked. In between needs the person's OK. */
-  blockAbove: number;
-  /** Per calendar month. */
-  monthlyLimit: number;
-}
+// Asking the person
+export { approvalResponse, approvalStatusAt } from './approvals.ts';
+export type { Approval, ApprovalStatus } from './approvals.ts';
 
-/** Verified agents: ≤ €300 pays, €300–500 needs OK, > €500 blocked, €1,000 per month. */
-export const DEFAULT_RULES: SpendingRules = {
-  autoApproveMax: 30_000,
-  blockAbove: 50_000,
-  monthlyLimit: 100_000,
-};
+export type {
+  AgentIdentity,
+  CheckoutIntent,
+  CheckResult,
+  Decision,
+  IdentityProtocol,
+  Mandate,
+  Network,
+  PaymentCredential,
+  RejectCode,
+  RejectDecision,
+  RiskAssessment,
+  Stage,
+} from './model.ts';
 
-/** Check 1: more than 5 attempts in 10 s → 429 + block. */
-export const DEFAULT_RATE_LIMIT = { max: 5, windowMs: 10_000 };
+// Identity: RFC 9421 signatures (Web Bot Auth, Visa TAP, Mastercard Agent Pay)
+export { DEFAULT_SIGNATURE_PROFILES } from './signatures/profiles.ts';
+export type { SignatureProfile } from './signatures/profiles.ts';
+export type { TrustedAgent } from './signatures/verify.ts';
+export { parseSignatureAgent } from './signatures/signature-agent.ts';
+export type { SignatureAgent } from './signatures/signature-agent.ts';
+export { DIRECTORY_PATH } from './signatures/directory.ts';
+export { jwkThumbprint } from './signatures/keys.ts';
 
-export type Decision =
-  | { outcome: 'allow' }
-  | { outcome: 'needs_approval'; reason: string }
-  | { outcome: 'reject'; status: 401 | 403 | 429; reason: string };
+// Mandates and checkout protocols (AP2, ACP, Stripe Shared Payment Tokens)
+export { readAp2Mandates } from './protocols/ap2.ts';
+export { mandateFromAcpAllowance, mandateFromStripeSpt, readAcpRequest } from './protocols/acp.ts';
+export type { AcpRequestInfo } from './protocols/acp.ts';
 
-export interface OpenbuyConfig {
-  merchant: string;
-  rules?: SpendingRules;
-  /** Signature-Agent origins whose signatures are accepted, e.g. ["https://chatgpt.com"]. */
-  trustedAgents: string[];
-}
+// Protocol reference: names, owners, links and support level
+export { PROTOCOLS } from './protocols/catalog.ts';
+export type { ProtocolInfo } from './protocols/catalog.ts';
 
-/** Check 3: stage from the path. */
-export function detectStage(url: string): Stage {
-  const { pathname } = new URL(url);
-  if (pathname.includes('/checkout')) return 'checkout';
-  if (pathname.includes('/cart')) return 'cart';
-  return 'browse';
-}
+// Openbuy account: guardrails from the dashboard, decisions reported to it
+export type { AccountEvent, AccountOptions, ApprovalEvent, DecisionEvent } from './remote.ts';
 
-export function createOpenbuy(config: OpenbuyConfig) {
-  const rules = config.rules ?? DEFAULT_RULES;
-  return {
-    config,
-    rules,
-    /**
-     * Runs the 5 checks on a request. TODO:
-     * 1. rate limit · 2. Web Bot Auth signature · 3. stage · 4. rules · 5. risk (Jev, advisory)
-     */
-    async evaluate(_request: Request, _input: { amount?: number } = {}): Promise<Decision> {
-      throw new Error('Not implemented yet: checks 1–5');
-    },
-    /** Step 6. TODO: build and sign the receipt (Ed25519). */
-    async issueReceipt(_data: Record<string, unknown>): Promise<never> {
-      throw new Error('Not implemented yet: signed receipt');
-    },
-  };
-}
+// State
+export { createMemoryStore } from './store.ts';
+export type { IdempotencyRecord, MemoryStoreOptions, OpenbuyStore } from './store.ts';
+
+// Receipts
+export { buildDisputeEvidence, canonicalJson, generateReceiptKey, verifyReceipt } from './receipt.ts';
+export type { DisputeEvidence, Receipt, ReceiptDetails, SignedReceipt } from './receipt.ts';
+
+// Debugging
+export { explainDecision } from './debug.ts';

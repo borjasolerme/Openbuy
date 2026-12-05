@@ -1,5 +1,8 @@
 # Openbuy
 
+Openbuy lets AI agents pay in a store on a person's behalf, within limits that
+person set, and keeps proof of every purchase.
+
 The diagram's colors show who does each step:
 🟨 person (phone) · 🟪 AI agent · 🟦 store + Openbuy · 🟩 OBP bank or Stripe test · 🟧 dashboard (`localhost:3000`).
 
@@ -176,14 +179,124 @@ Code (Openbuy repo):
 | `demo/agent`        | fake agent that signs like ChatGPT (demo only, not a package)                       |
 | `demo/`             | demo store + `/bank` on the phone + dashboard with 3D globe (no DB: JSON or memory) |
 
-All three exist as a skeleton: the structure and the numbers from the diagram are in
-place, but the checks, the signature, the payments and the receipt are still TODO.
+The SDK's checks, signature verification, approvals and receipts are implemented
+and tested (see [The SDK](#the-sdk)), and the demo runs the whole flow with a
+simulated payment. Real payments (OBP, Stripe) and signing in the Mastra agent
+are still TODO: see [Status](#status).
 
 ### Demo notes
 
 - OBP's threshold is ~€1,000: the €300 rule is enforced by Openbuy (say so if asked).
 - Openbuy never sees the phone or the code: the bank asks for the OK.
 - If a step doesn't work within 20 min → simulate it and move on. Code freeze at 15:15.
+
+## How a company starts
+
+1. **Sign up** on the Openbuy dashboard. That creates an account with an API key.
+2. **Install the SDK** in the store's server: `npm install @openbuy/merchant`.
+3. **Connect it** with the key from the dashboard's SDK tab:
+
+   ```ts
+   import { createOpenbuy } from '@openbuy/merchant';
+
+   export const openbuy = createOpenbuy({
+     merchant: 'Your store',
+     account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://your-openbuy-endpoint' },
+   });
+   ```
+
+4. **Call it in the checkout:** `openbuy.evaluate(request, { amount })`, and act
+   on the answer (see below).
+
+From then on, the company manages everything in the dashboard. The guardrails
+it saves there apply to its store within a minute, with no deploy and no new
+SDK version, and every decision its store makes shows up in the dashboard's
+Activity. If Openbuy can't be reached, the store keeps applying the last
+guardrails it received, so Openbuy is never in the way of a checkout.
+
+```mermaid
+flowchart LR
+    D["Openbuy dashboard<br/>account + API key<br/>guardrails, activity"]
+    S["Company's server<br/>@openbuy/merchant"]
+    A["AI agent"]
+    A -->|"checkout request"| S
+    S -->|"reads guardrails (cached, every minute)"| D
+    S -->|"reports each decision"| D
+    S -->|"allow · ask the person · reject"| A
+```
+
+## The SDK
+
+[`@openbuy/merchant`](packages/merchant/README.md) is what a store installs. It
+runs on the store's server and answers, for every request: allow it, ask the
+person, or reject it.
+
+The store sets its rules in code, in one policy:
+
+```ts
+import { approvalResponse, createOpenbuy, definePolicy, money, rejectResponse } from '@openbuy/merchant';
+
+const openbuy = createOpenbuy({
+  merchant: 'Demo store',
+  trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
+  policy: definePolicy({
+    verified: {
+      autoApproveMax: money(300), // up to €300: pay at once
+      blockAbove: money(500), // above €500: blocked. In between: ask the person
+      monthlyLimit: money(1000),
+    },
+    unknown: 'block', // or lower limits for agents that don't sign
+  }),
+});
+
+export async function POST(request: Request) {
+  const decision = await openbuy.evaluate(request, { amount: 34_000 }); // your price, in cents
+  if (decision.outcome === 'reject') return rejectResponse(decision); // 401, 403, 422 or 429
+  if (decision.outcome === 'needs_approval') {
+    return approvalResponse(await openbuy.requestApproval(decision)); // 202; 402 if the person says No
+  }
+  return Response.json({ status: 'approved' });
+}
+```
+
+**Decisions are deterministic.** A decision depends only on the policy, the
+request and what was already spent: no model and no randomness, so the same
+purchase always gets the same answer. The risk hook is advisory and can never
+allow or block. Every case in the diagram has a row in the SDK's
+[case table](packages/merchant/README.md#every-case) and a test.
+
+**Guardrails can be changed without a deploy.** Every guardrail can be changed,
+added or removed in the dashboard, which saves them to the account; stores
+using the account's key pick them up at their next refresh. A store that
+prefers to keep its guardrails in its repository can pass them as `policy`
+instead, without connecting an account (see the SDK README).
+
+### Protocols
+
+The SDK supports five agent protocols. They answer different questions, so they
+combine instead of competing, and the SDK translates each into one model that
+the checks read.
+
+| Protocol | By | What it answers | In the SDK |
+| -------- | -- | --------------- | ---------- |
+| [**Web Bot Auth**](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) | Cloudflare, proposed as an IETF standard | Who is the agent? It signs each request with its own key, and the store checks it against the public key the agent's company publishes | Signature verified, following the IETF draft |
+| [**Trusted Agent Protocol**](https://developer.visa.com/capabilities/trusted-agent-protocol) | Visa, with Cloudflare | Who is the agent, which customer is it acting for, and is it browsing or paying? | Signature verified; body objects bound by nonce and key |
+| [**Agent Pay**](https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/) | Mastercard | Who is the agent, and which card token does it pay with? | Signature verified |
+| [**ACP**](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol) (Agentic Commerce Protocol) | OpenAI and Stripe | How the checkout is done, and the payment token | `API-Version` and `Idempotency-Key` enforced, ACP error shape, token read; allowance as a mandate |
+| [**AP2**](https://ap2-protocol.org/ap2/specification/) (Agent Payments Protocol) | Google | Signed mandates: what the person authorized, and for how much | Mandates read and applied; signatures not verified yet |
+
+Three of them (Web Bot Auth, Visa, Mastercard) are the same standard,
+[RFC 9421](https://www.rfc-editor.org/rfc/rfc9421.html), with different
+parameters, so one verifier handles all three and picks its rules from the
+signature's `tag`. A mandate can only make the store's limits stricter: the
+effective limit is the minimum of the store's policy and every mandate present.
+
+What the SDK follows from each protocol, and what it doesn't yet, is kept in
+one place: the SDK's `PROTOCOLS` export, shown in the dashboard's SDK tab. More
+links for each protocol are in the
+[SDK README](packages/merchant/README.md#protocols), which is also the full
+reference: the policy, every case, approvals, receipts, the debugging trace,
+the test agent, and the known gaps.
 
 ## Getting started
 
@@ -192,71 +305,73 @@ Needs Node.js 22 or later. This is an npm workspace with three packages:
 
 ```sh
 npm install
-npm run dev         # demo app on http://localhost:3000
-npm run build       # production build of the demo app
+npm run dev         # builds the SDK, then the demo app on http://localhost:3000
+npm run dev:sdk     # rebuild the SDK on every change (run next to `npm run dev`)
+npm test            # SDK tests
+npm run build       # production build of the SDK and the demo app
 npm run lint        # ESLint (Next.js rules + @stylexjs/eslint-plugin)
 npm run typecheck   # all workspaces
 ```
 
-Routes of the demo app:
+**Try it:** open http://localhost:3000 and log in with the demo account
+(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), or sign up
+to get a fresh account. The dashboard has four tabs:
 
-| Route                | Access    | What                                               |
-| -------------------- | --------- | -------------------------------------------------- |
-| `/`                  | Public    | Homepage: one hero, Sign up / Try the demo         |
-| `/login`, `/signup`  | Public    | Auth forms; the login page shows the demo account  |
-| `/dashboard`         | Signed in | Log of every attempt (globe TODO)                  |
-| `/store`             | Signed in | Demo store, with what the rules do with each price |
-| `/bank`              | Signed in | Bank page on the phone (Yes / No)                  |
-| `/design-system`     | Signed in | Design system showcase (`noindex`)                 |
-| `/api/products`      | Public    | `GET`: catalogue (browse stage)                    |
-| `/api/checkout`      | Public    | `POST`: checkout stub, answers `501` for now       |
+1. **Try it:** a small demo store connected to your account with the SDK, as a
+   company's store would be. Press "Buy signed" on each product: with the
+   default guardrails the €120 keyboard pays at once, the €340 headphones need
+   the person's OK, and the €650 camera is blocked.
+2. **Activity:** answer «Pay €340.00 to Demo store?» with Yes and the code
+   `123`, or with No. Below is every attempt your stores reported.
+3. **Guardrails:** change, add or remove your guardrails and save them. Buy
+   again in "Try it" a couple of seconds later and the decision follows them.
+4. **SDK:** your API key and the code to connect your own store.
 
-**Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
-homepage and the login page, where "Log in with the demo account" signs in with
-one click. The account is created in your browser the first time you use it.
-
-"Signed in" is a client-side guard over the demo auth in `localStorage`, so
-these pages are hidden, not protected: their HTML is still served to anyone.
+The payment is simulated: no bank or card is involved yet. The demo app's
+routes are listed in [demo/README.md](demo/README.md#routes).
 
 Run the agent (needs `ANTHROPIC_API_KEY` and the demo app running):
 
 ```sh
-npm run agent -- "Buy the noise-cancelling headphones"
+npm run agent -- "Buy the mechanical keyboard"
 ```
 
 The agent uses `anthropic/claude-opus-5-5` by default. Set `OPENBUY_AGENT_MODEL`
 to use another [Mastra model](https://mastra.ai/models) and `STORE_URL` to point
-at another store.
+at another store. Its requests are not signed yet, so the store treats it as an
+unknown agent.
 
 ## Structure
 
 ```
 packages/merchant/              @openbuy/merchant, the SDK the store installs
-  src/index.ts                  rules and rate-limit defaults, detectStage(), createOpenbuy() stub
-demo/                           Next.js app
-  babel.config.js               StyleX Babel plugin
-  postcss.config.js             StyleX PostCSS plugin (fills @stylex; in stylex.css)
-  src/app/                      root layout (theme script), stylex.css (the only stylesheet)
-    page.tsx                    homepage
-    (auth)/                     login, signup
-    (app)/                      signed-in pages: layout with the guard and app header
-      dashboard/, store/, bank/, design-system/
-    api/products/, api/checkout/
-  src/styles/
-    tokens.stylex.ts            all tokens, light by default and dark via prefers-color-scheme
-    themes.ts                   explicit light and dark themes for the toggle
-    effects.ts                  mesh fills per palette, film grain, gradient hairline border
-  src/components/
-    ui/                         primitives, import from '@/components/ui'
-    theme/                      ThemeToggle and the no-flash theme script
-    showcase/                   SiteHeader and the pieces of /design-system
-    demo/                       DemoPage shell for the signed-in pages
-    auth/                       login/signup forms, demo account, route guard
-  src/lib/
-    products.ts                 catalogue: one product per rule outcome
-    auth.ts                     demo auth (localStorage, PBKDF2) + DEMO_ACCOUNT, NOT production-safe
+  src/index.ts                  public API
+  src/model.ts                  unified model: AgentIdentity, Mandate, CheckoutIntent, PaymentCredential, Decision
+  src/policy.ts                 definePolicy() and the pure decideCheckout()
+  src/openbuy.ts                createOpenbuy(): the checks, in order
+  src/approvals.ts              asking the person: pending, approved, declined, expired
+  src/remote.ts                 the account link: guardrails from the dashboard, decisions reported to it
+  src/signatures/               RFC 9421 verifier, tag profiles, Signature-Agent parser, key directory
+  src/protocols/                adapters (AP2, ACP, UCP, Visa TAP) and the protocol catalog with links
+  src/receipt.ts                signed receipts (Ed25519) and dispute evidence
+  src/store.ts                  OpenbuyStore interface + in-memory store
+  src/debug.ts                  explainDecision()
+  src/testing.ts                @openbuy/merchant/testing: a signing test agent
+  test/                         the 7 end-to-end scenarios, every policy case, protocols
+demo/                           Next.js app: public site, demo store, bank page, dashboard
+  src/app/page.tsx              homepage
+  src/app/(auth)/               login, signup
+  src/app/(app)/dashboard/      the product: one page with Activity, Guardrails, Try it and SDK tabs
+  src/app/(app)/design-system/  design system showcase, served in development only
+  src/app/api/v1/               platform API: accounts, policy, events (what the SDK talks to)
+  src/app/api/demo-store/       the demo store, one per account: products, checkout, approvals, receipts
+  src/components/dashboard/     the dashboard's tabs, including the guardrails editor
+  src/lib/platform.ts           accounts, API keys, guardrails and events (a JSON file, for the demo)
+  src/lib/openbuy.ts            the demo store's SDK client, connected to an account
+  src/lib/checkout.ts           the store's checkout: run the SDK, then pay, ask or refuse
+  src/styles/, src/components/  design system (see demo/README.md)
 demo/agent/                     demo AI agent built with Mastra
-  src/agent.ts                  agent + tools (list-products, checkout); signing TODO
+  src/agent.ts                  agent + tools (list-products, checkout, check-approval); signing TODO
   src/cli.ts                    npm run agent -- "<what to buy>"
 ```
 
@@ -265,126 +380,31 @@ Next.js: the same code can run in Hono, Bun or Express.
 
 ## Design system
 
-The demo app is styled only with [StyleX](https://stylexjs.com). The base is
-**Grok Bot** ([grok.com/product/bot](https://grok.com/product/bot)) in a light
-and a dark theme, with **ElevenLabs'** signature color as an accent: painterly
-mesh gradients with film grain (their voice "orbs" and gradient panels), used
-for orbs, avatars and feature panels. Page backgrounds stay flat, like Grok.
-See it all at `/design-system` (after logging in).
-
-### Light and dark
-
-Light is the default and dark follows the system setting
-(`prefers-color-scheme`), so every color, theme-dependent gradient and shadow
-token has a `default` (light) and a `[DARK]` value in `tokens.stylex.ts`. The
-moon/sun button in the header (`ThemeToggle`) picks one explicitly: it puts the
-`lightTheme` or `darkTheme` class from `themes.ts` on `<html>` and saves the
-choice in `localStorage`. A small inline script in the root layout applies the
-saved theme before first paint, so there is no flash.
-
-`themes.ts` repeats the light and dark values of the tokens, because StyleX
-only accepts static values in `createTheme`. Change both files together.
-
-### Components
-
-Import from `@/components/ui`:
-
-| Component       | What                                                                    |
-| --------------- | ----------------------------------------------------------------------- |
-| `AmbientGlow`   | grainy, blurred mesh light behind content (palette + placement)          |
-| `Orb`           | ElevenLabs-style mesh orb with grain, ring, optional halo/spin           |
-| `GradientPanel` | feature card washed in mesh + grain, content over an eased scrim         |
-| `Button`        | primary, secondary, ghost; 32/36/40px; renders `<Link>` with `href`      |
-| `Card`          | solid, panel, glass, outline, glow                                      |
-| `ChatBubble`    | Grok Bot chat bubbles (user / agent)                                    |
-| `Tag`           | Grok metadata chip                                                      |
-| `Field`, `Input`| label, hint, error, a11y wiring                                         |
-| `Badge`         | neutral, accent, success, warning, danger, glow                         |
-| Typography      | `Heading`, `Text`, `Lead`, `Kicker`, `Eyebrow`, `GradientText`, `Code`  |
-| Layout          | `Container`, `Stack`, `Divider`, `Rule` (hairline + tick)               |
-
-### Tokens
-
-All tokens live in [`demo/src/styles/tokens.stylex.ts`](demo/src/styles/tokens.stylex.ts):
-
-| Group | Contents |
-| --- | --- |
-| `colors` | canvas/surfaces, translucent fills, hairline borders, text tiers, accent and status |
-| `hues` | key colors of each mesh palette, for small solid accents |
-| `gradients` | five mesh gradients (`meshLavender`, `meshEmber`, `meshDusk`, `meshMoss`, `meshPearl`), `grain`, `iridescent`, gradient border, eased `scrim`, Grok spotlight/sheen, eased fade |
-| `radii`, `space`, `sizes` | shape, 4px spacing grid, control/container sizes |
-| `fonts`, `fontSizes`, `fontWeights`, `lineHeights`, `tracking` | Geist / Geist Mono type scale |
-| `shadows`, `blurs`, `motion` | elevation, glass/glow blur, durations and easings |
-| `media` | breakpoints and reduced motion (`defineConsts`, since CSS variables can't be used in `@media`) |
-
-Grok values come from rendering grok.com/product/bot and reading computed
-styles. **Light:** canvas `#f8f8f6`, header `rgba(248, 248, 246, 0.92)` over
-`blur(12px)`, text `#0a0a0a`, muted text `#7d8187`, hairlines `#e9e9e7`,
-feature panels `#f1f1ef` (28px radius) holding `#fdfdfc` cards (16px, a 1px
-`#e9e9e7` ring), black `#0a0a0a` pill buttons with `#fdfdfc` text, secondary
-buttons with a 12% ring. **Dark:** canvas `#131211`, cards `#181716` (28px
-radius, 28px padding, no border), nested panels `#201f1d` (12px, 1px `#2b2927`
-+ soft shadow). **Both:** buttons
-36px / 14px / weight 550 / -0.2px, secondary buttons with a 12% white ring,
-nav links 32px at 60% white, a 57px header at `rgba(19,18,17,.92)` over
-`blur(12px)`, headings 68/52/34/24px at 525 or 500, 13px section labels under
-a hairline with an 8px white tick, and chat bubbles (`#ecece8` user, 6% white
-agent, 16px radius).
-
-ElevenLabs values come from rendering elevenlabs.io: the mesh palettes are
-colors sampled from their orbs and gradient panels, and the grain and ring
-mirror how those are built (a noise texture at 50% with
-`mix-blend-mode: overlay`, plus a hairline inset ring). Their meshes are
-painted raster images; here they are layered CSS radial gradients, and the
-grain is an inline SVG `feTurbulence` filter, so no assets are copied. The
-scrim reuses their eased gradient curve.
-
-Both sites use proprietary fonts, so this uses Geist instead.
-
-### StyleX rules
-
-- Tokens only in `tokens.stylex.ts`, via `stylex.defineVars`.
-- Components use `stylex.create` + `{...stylex.props(...)}`. No CSS modules,
-  Tailwind or inline styles. The only stylesheet is `demo/src/app/stylex.css`
-  (a tiny reset in a lower cascade layer, plus the `@stylex;` directive).
-- Borders are always `borderWidth` + `borderStyle` + `borderColor` (or the
-  per-side longhands). `@stylexjs/valid-shorthands` fails lint on `border`.
-- Components take an `xstyle` prop for overrides:
-  `<Button xstyle={styles.wide} />`.
-
-### Setup notes
-
-- StyleX compiles through Babel (`demo/babel.config.js`) and its PostCSS plugin
-  (`demo/postcss.config.js`), as in StyleX's official Next.js example.
-  Turbopack picks up the Babel config automatically.
-- StyleX emits `:hover` rules after `:disabled` rules, so disabled controls use
-  `pointer-events: none` instead of overriding every hover color.
-- Grain uses `mix-blend-mode: overlay`, which keeps black black, so it only
-  textures color. That only works if the grain blends with the page:
-  `AmbientGlow` must not create a stacking context (no `isolation`), while
-  `Orb`/`GradientPanel` isolate on purpose so grain stays on their mesh.
-- `effects.glowBorder` uses `backgroundClip: 'padding-box, border-box'`. This is
-  valid CSS, but the StyleX lint rule only accepts one keyword, so that single
-  line has an eslint-disable comment.
-
-### Auth is a demo
-
-`demo/src/lib/auth.ts` keeps accounts in `localStorage` with PBKDF2-hashed
-passwords, including the demo account (`DEMO_ACCOUNT`). Everything stays in the
-browser, so it is **not secure**. Swap its four functions for real API calls
-before shipping.
+The demo app is styled only with [StyleX](https://stylexjs.com), in a light and
+a dark theme. The base is **Grok Bot**
+([grok.com/product/bot](https://grok.com/product/bot)), measured from its
+computed styles, with **ElevenLabs'** grainy mesh gradients as an accent. The
+tokens, components, theming and StyleX rules are documented in
+[demo/README.md](demo/README.md). The showcase page, `/design-system`, is for
+developers: it is served by `npm run dev` only, and is a 404 in a production
+build.
 
 ## Status
 
-| Part                              | State                                       |
-| --------------------------------- | ------------------------------------------- |
-| Design system (StyleX)            | Done: light + dark tokens, primitives       |
-| Homepage, login, signup           | Done (demo auth + demo account)             |
-| Store catalogue (`/api/products`) | Works                                       |
-| Checkout (`/api/checkout`)        | Stub: answers `501`                         |
-| 5 checks (`openbuy.evaluate`)     | Stub: throws "Not implemented yet"          |
-| Web Bot Auth signing / verify     | TODO                                        |
-| Payments (OBP, Stripe)            | TODO                                        |
-| Signed receipt                    | TODO                                        |
-| `/bank` page, dashboard           | Placeholders styled with the design system  |
-| Mastra agent                      | Lists products and calls checkout, unsigned |
+| Part | State |
+| ---- | ----- |
+| SDK: policy and checks (`openbuy.evaluate`) | Done, tested |
+| SDK: account link (guardrails from the dashboard, decisions reported) | Done, tested |
+| SDK: guardrails changed while running, generated policy code | Done, tested |
+| SDK: Web Bot Auth, Visa TAP, Mastercard | Signatures verified (Ed25519); see the SDK's known gaps |
+| SDK: ACP | `API-Version`, `Idempotency-Key` and error shape enforced; no order webhooks |
+| SDK: AP2 mandates | Read and applied; signatures not verified yet |
+| SDK: approvals (Yes, No, no answer in 10 min) | Done, tested |
+| SDK: signed receipt and dispute evidence | Done, tested |
+| SDK on npm | Not published |
+| Dashboard: activity, guardrails editor, try it, SDK guide | Working, with a simulated payment; globe TODO |
+| Accounts and API keys | Working for the demo: accounts in a JSON file, keyed by the email of a client-side login |
+| Dashboard access | Client-side demo login only; the account API checks the key, the demo-store routes check nothing |
+| Payments (OBP, Stripe) | TODO |
+| Design system, homepage, login, signup | Done (demo auth + demo account) |
+| Mastra agent | Lists products, checks out and checks the approval; unsigned |
