@@ -142,10 +142,14 @@ const ORIGINS: (AttemptOrigin & { weight: number })[] = [
   { city: 'Sydney', country: 'AU', lat: -33.87, lon: 151.21, weight: 2 },
 ];
 
+// How often each product is bought: cheap items most, so the demo mix is
+// mostly paid, some waiting for OK, a few blocked.
+const PRODUCT_WEIGHTS: Record<string, number> = { keyboard: 6, headphones: 3, camera: 1 };
+
 const AGENTS = [
-  { agent: 'ChatGPT agent', agentOrigin: 'chatgpt.com', verified: true, weight: 5 },
+  { agent: 'ChatGPT agent', agentOrigin: 'chatgpt.com', verified: true, weight: 6 },
   { agent: 'Openbuy demo agent', agentOrigin: 'agent.openbuy.dev', verified: true, weight: 2 },
-  { agent: 'Claude', agentOrigin: null, verified: false, weight: 3 },
+  { agent: 'Claude', agentOrigin: null, verified: false, weight: 2 },
 ];
 
 function simulate(storeId: string, random: () => number, at: number): Omit<Attempt, 'id'> {
@@ -153,7 +157,10 @@ function simulate(storeId: string, random: () => number, at: number): Omit<Attem
   const from: AttemptOrigin = { city: origin.city, country: origin.country, lat: origin.lat, lon: origin.lon };
   const { agent: agentName, agentOrigin, verified } = pick(AGENTS, random);
   const agent = { agent: agentName, agentOrigin, verified };
-  const product = PRODUCTS[Math.floor(random() * PRODUCTS.length)];
+  const product = pick(
+    PRODUCTS.map((p) => ({ ...p, weight: PRODUCT_WEIGHTS[p.id] ?? 1 })),
+    random,
+  );
   return { storeId, at, ...agent, productName: product.name, amount: product.price, from, ...decide(agent.verified, product.price, random()) };
 }
 
