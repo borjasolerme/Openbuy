@@ -45,7 +45,6 @@ export function Globe({ store, attempts, xstyle }: GlobeProps) {
       return {
         ocean: get('ocean'),
         rim: get('rim'),
-        halo: get('halo'),
         dot: get('dot'),
         highlight: get('highlight'),
         store: get('store'),
@@ -106,7 +105,6 @@ export function Globe({ store, attempts, xstyle }: GlobeProps) {
       <div ref={probesRef} aria-hidden {...stylex.props(styles.probes)}>
         <span data-probe="ocean" {...stylex.props(probe.ocean)} />
         <span data-probe="rim" {...stylex.props(probe.rim)} />
-        <span data-probe="halo" {...stylex.props(probe.halo)} />
         <span data-probe="dot" {...stylex.props(probe.dot)} />
         <span data-probe="highlight" {...stylex.props(probe.highlight)} />
         <span data-probe="store" {...stylex.props(probe.store)} />
@@ -180,10 +178,9 @@ const styles = stylex.create({
 
 // Token → color for the scene. Change globe colors here, not in the shader.
 const probe = stylex.create({
-  ocean: { color: colors.globeOcean },
-  rim: { color: colors.globeRim },
-  halo: { color: colors.borderStrong }, // neutral, minimal
-  dot: { color: colors.globeDot },
+  ocean: { color: colors.surface },
+  rim: { color: colors.borderStrong },
+  dot: { color: colors.textTertiary },
   highlight: { color: hues.apricot },
   store: { color: colors.textStrong },
   paid: { color: colors.success },
