@@ -157,18 +157,26 @@ createOpenbuy({
   applying; before the first successful read, `policy` (or the defaults) does.
 - **Reports** are sent after each decision and each approval answer, without
   waiting and without retries. They carry the agent's name, the stage, amount,
-  outcome, reason and policy version, plus what was bought and where the
-  request came from when you pass them (below). Never a payment credential.
+  outcome, reason, policy version and the checks that ran, plus what was
+  bought, where the request came from and who it was for when known (below).
+  Never a payment credential.
 
-Two optional `evaluate` fields make the dashboard more useful:
+Optional `evaluate` fields make the dashboard more useful:
 
 ```ts
 openbuy.evaluate(request, {
   amount: 34_000,
   description: 'Noise-cancelling headphones', // shown in the activity log and on the globe
   location: { country: 'US', city: 'San Francisco', lat: 37.77, lon: -122.42 }, // e.g. from your CDN's IP geolocation
+  buyer: { name: 'Ada Lovelace', email: 'ada@example.com' }, // your signed-in customer, if you know them
 });
 ```
+
+**Who the purchase is for.** `decision.buyer` is your `buyer` when you pass
+one. Otherwise it's what the agent sent in the body as `buyer`: ACP's shape
+(`first_name`, `last_name`, `email`) or a plain `{ name, email }` (see
+`readBuyer`). Phone numbers and addresses are not kept. What an agent sends is
+a claim, not verified, so don't use it to authorize anything.
 
 The account API is three calls, all with `Authorization: Bearer <api key>`:
 `GET /api/v1/policy`, `PUT /api/v1/policy` (the dashboard) and
