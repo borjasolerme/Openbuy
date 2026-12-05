@@ -178,9 +178,9 @@ const styles = stylex.create({
 
 // Token → color for the scene. Change globe colors here, not in the shader.
 const probe = stylex.create({
-  ocean: { color: colors.surface },
-  rim: { color: colors.borderStrong },
-  dot: { color: colors.textTertiary },
+  ocean: { color: colors.globeOcean },
+  rim: { color: colors.globeRim },
+  dot: { color: colors.globeDot },
   highlight: { color: hues.apricot },
   store: { color: colors.textStrong },
   paid: { color: colors.success },

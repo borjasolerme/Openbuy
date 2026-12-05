@@ -54,6 +54,9 @@ const lightColors = {
   danger: '#cf2d56',
   dangerSubtle: 'rgba(207, 45, 86, 0.1)',
   focusRing: 'rgba(47, 111, 237, 0.4)',
+  globeOcean: '#dbe5ff',
+  globeRim: '#7d9cf5',
+  globeDot: '#4a6fd6',
 };
 
 const lightGradients = {
@@ -118,6 +121,9 @@ const darkColors = {
   danger: '#fc6b83',
   dangerSubtle: 'rgba(252, 107, 131, 0.12)',
   focusRing: 'rgba(100, 181, 255, 0.5)',
+  globeOcean: '#0d1a3a',
+  globeRim: '#3d6ee8',
+  globeDot: '#7fa3ff',
 };
 
 const darkGradients = {

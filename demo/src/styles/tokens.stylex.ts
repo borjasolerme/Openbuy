@@ -146,6 +146,11 @@ export const colors = stylex.defineVars({
   danger: { default: '#cf2d56', [DARK]: '#fc6b83' },
   dangerSubtle: { default: 'rgba(207, 45, 86, 0.1)', [DARK]: 'rgba(252, 107, 131, 0.12)' },
   focusRing: { default: 'rgba(47, 111, 237, 0.4)', [DARK]: 'rgba(100, 181, 255, 0.5)' },
+
+  // Dashboard globe: a blue Earth (ocean, rim/halo, land dots)
+  globeOcean: { default: '#dbe5ff', [DARK]: '#0d1a3a' },
+  globeRim: { default: '#7d9cf5', [DARK]: '#3d6ee8' },
+  globeDot: { default: '#4a6fd6', [DARK]: '#7fa3ff' },
 });
 
 /** Key colors of each mesh palette, for small solid accents (dots, icons, charts). */
