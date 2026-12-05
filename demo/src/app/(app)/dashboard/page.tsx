@@ -5,6 +5,7 @@ import { AttemptsProvider } from '@/components/dashboard/AttemptsContext';
 import { DashboardTabs } from '@/components/dashboard/DashboardTabs';
 import { GuardrailsEditor } from '@/components/dashboard/GuardrailsEditor';
 import { SdkGuide } from '@/components/dashboard/SdkGuide';
+import { Settings } from '@/components/dashboard/Settings';
 import { StoreDashboard } from '@/components/dashboard/StoreDashboard';
 import { TryIt } from '@/components/dashboard/TryIt';
 import { DemoPage } from '@/components/demo/DemoPage';
@@ -26,6 +27,7 @@ export default function DashboardPage() {
               { id: 'guardrails', label: 'Guardrails', content: <GuardrailsEditor /> },
               { id: 'try', label: 'Try it', content: <TryIt /> },
               { id: 'sdk', label: 'SDK', content: <SdkGuide /> },
+              { id: 'settings', label: 'Settings', content: <Settings /> },
             ]}
           />
         </AttemptsProvider>

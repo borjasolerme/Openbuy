@@ -464,6 +464,23 @@ customer, else the `buyer` an agent sends (ACP's shape or `{ name, email }`).
 "Try it" sends the signed-in person as the buyer. The demo store's simulated
 traffic uses made-up `example.com` buyers.
 
+## Settings
+
+The dashboard's Settings tab:
+
+- **Store:** name and location (a city from a short list). The SDK gets the
+  name with the guardrails (`store.name` in `GET /api/v1/policy`), within a
+  minute and with no deploy, and uses it for approval prompts and receipts
+  (`openbuy.merchantName()`). The globe uses the name and the city.
+- **API key:** show, copy, rotate. Rotating replaces the key at once, so the
+  store needs the new one in `OPENBUY_API_KEY`.
+- **SDK connection:** when a store using the key last read the guardrails and
+  last reported a decision (kept in memory). The dashboard's own reads send
+  `x-openbuy-client: dashboard` and don't count.
+- **Account:** ID, email, created.
+
+API: `GET`/`PUT /api/v1/account`, `POST /api/v1/account/key`, all with the key.
+
 ## Design system
 
 The demo app is styled only with [StyleX](https://stylexjs.com), in a light and
