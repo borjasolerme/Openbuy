@@ -14,6 +14,21 @@ export interface AttemptOrigin {
   lon: number;
 }
 
+export type ApprovalStatus = 'pending' | 'approved' | 'declined' | 'expired';
+
+/** One check the SDK ran on the request, and what it found. */
+export interface AttemptCheck {
+  check: string;
+  passed: boolean;
+  detail: string;
+}
+
+/** Who the purchase is for (claimed by the agent unless the store set it). */
+export interface AttemptBuyer {
+  name?: string;
+  email?: string;
+}
+
 export interface Attempt {
   id: string;
   storeId: string;
@@ -32,6 +47,23 @@ export interface Attempt {
   status: number;
   reason: string;
   from: AttemptOrigin;
+  /** The SDK's attempt id (receipts are keyed by it). Absent for simulated attempts. */
+  attemptId?: string;
+  buyer?: AttemptBuyer;
+  /** Identity protocol of a verified agent, e.g. "web-bot-auth". */
+  protocol?: string;
+  /** Version of the guardrails that decided. */
+  policyVersion?: string;
+  /** Machine-readable reason of a refusal, e.g. "over_limit". */
+  code?: string;
+  /** The checks that ran, in order. */
+  checks?: AttemptCheck[];
+  /** For "needs OK" attempts: what the person answered. */
+  approval?: ApprovalStatus;
+  /** Signed receipt (JSON), once paid. */
+  receiptUrl?: string;
+  /** True for the demo store's generated traffic. */
+  simulated?: boolean;
 }
 
 export const OUTCOMES: Outcome[] = ['paid', 'needs_approval', 'blocked', 'rejected'];
@@ -41,6 +73,23 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   needs_approval: 'Needs OK',
   blocked: 'Blocked',
   rejected: 'Rejected',
+};
+
+export const APPROVAL_LABEL: Record<ApprovalStatus, string> = {
+  pending: 'Waiting for the person',
+  approved: 'Approved by the person',
+  declined: 'Declined by the person',
+  expired: 'No answer in 10 minutes',
+};
+
+export const CHECK_LABEL: Record<string, string> = {
+  protocol: 'Protocol',
+  rate_limit: 'Rate limit',
+  idempotency: 'Idempotency',
+  identity: 'Who is the agent',
+  stage: 'Stage',
+  rules: 'Guardrails',
+  risk: 'Risk',
 };
 
 /** Server-sent event names on /api/stores/[storeId]/attempts/stream. */

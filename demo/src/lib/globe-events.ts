@@ -1,6 +1,6 @@
-import type { DecisionEvent } from '@openbuy/merchant';
+import type { ApprovalEvent, DecisionEvent } from '@openbuy/merchant';
 import type { Outcome } from './attempts';
-import { recordAttempt } from './attempts.server';
+import { recordAttempt, updateAttempt } from './attempts.server';
 import type { Account } from './platform';
 import { DEMO_STORE, storeIdForEmail } from './stores';
 
@@ -29,9 +29,23 @@ export function recordOnGlobe(account: Account, event: DecisionEvent): void {
     outcome,
     status: event.status ?? (outcome === 'paid' ? 200 : 202),
     reason: event.reason ?? 'Within the guardrails',
+    attemptId: event.attemptId,
+    ...(event.buyer ? { buyer: event.buyer } : {}),
+    ...(event.protocol ? { protocol: event.protocol } : {}),
+    policyVersion: event.policyVersion,
+    ...(event.code ? { code: event.code } : {}),
+    ...(event.checks ? { checks: event.checks } : {}),
+    ...(outcome === 'needs_approval' ? { approval: 'pending' as const } : {}),
+    // The receipt exists once paid (at once, or after the person's Yes).
+    receiptUrl: `/api/demo-store/${encodeURIComponent(account.id)}/receipts/${encodeURIComponent(event.attemptId)}`,
     // Without a location, the request is drawn as coming from the store's own city.
     from: event.location
       ? { city: event.location.city ?? event.location.country, country: event.location.country, lat: event.location.lat, lon: event.location.lon }
       : { city: 'Unknown location', country: DEMO_STORE.country, lat: DEMO_STORE.lat, lon: DEMO_STORE.lon },
   });
+}
+
+/** The person answered (or didn't): update that attempt on the globe. */
+export function recordApprovalOnGlobe(account: Account, event: ApprovalEvent): void {
+  updateAttempt(storeIdForEmail(account.email), (attempt) => attempt.attemptId === event.attemptId, { approval: event.status });
 }

@@ -1,6 +1,6 @@
 import type { AccountEvent } from '@openbuy/merchant';
 import { connection } from 'next/server';
-import { recordOnGlobe } from '@/lib/globe-events';
+import { recordApprovalOnGlobe, recordOnGlobe } from '@/lib/globe-events';
 import { accountFromRequest, addEvent, errorResponse, listEvents, unauthorized } from '@/lib/platform';
 
 // Decisions and approvals reported by the account's stores (POST, from the SDK),
@@ -14,6 +14,7 @@ export async function POST(request: Request) {
   }
   addEvent(account.id, event);
   if (event.type === 'decision') recordOnGlobe(account, event);
+  else recordApprovalOnGlobe(account, event);
   return new Response(null, { status: 204 });
 }
 

@@ -2,7 +2,8 @@ import { clientIp, handleCheckout } from '@/lib/checkout';
 import { storeFor } from '@/lib/demo-route';
 
 // Stands in for an AI agent, for the dashboard's "Try it" buttons: it sends the
-// same checkout request an agent would, signed (Web Bot Auth) or unsigned.
+// same checkout request an agent would, signed (Web Bot Auth) or unsigned, for
+// the signed-in person (the buyer).
 //
 // SIMULATED LOCATION: on localhost there are no CDN geolocation headers, so the
 // demo agent says where it is with Vercel-style headers, picked from a few
@@ -18,7 +19,11 @@ const AGENT_CITIES = [
 export async function POST(request: Request, context: RouteContext<'/api/demo-store/[accountId]/agent'>) {
   const found = await storeFor(request, (await context.params).accountId);
   if (found instanceof Response) return found;
-  const { productId, signed } = (await request.json().catch(() => ({}))) as { productId?: string; signed?: boolean };
+  const { productId, signed, buyer } = (await request.json().catch(() => ({}))) as {
+    productId?: string;
+    signed?: boolean;
+    buyer?: { name?: unknown; email?: unknown };
+  };
   const checkout = new Request(new URL(`${found.basePath}/checkout`, request.url), {
     method: 'POST',
     headers: {
@@ -26,7 +31,8 @@ export async function POST(request: Request, context: RouteContext<'/api/demo-st
       'x-forwarded-for': clientIp(request),
       ...geoHeaders(AGENT_CITIES[Math.floor(Math.random() * AGENT_CITIES.length)]!),
     },
-    body: JSON.stringify({ productId }),
+    // Like a real agent, it says who it is buying for (the SDK reads `buyer`).
+    body: JSON.stringify({ productId, ...(buyer && typeof buyer === 'object' ? { buyer } : {}) }),
   });
   return handleCheckout(found.store, signed ? await found.store.agent.sign(checkout) : checkout, found.basePath);
 }

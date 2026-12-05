@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button, Stack, Text } from '@/components/ui';
 import { useAccount } from '@/components/dashboard/AccountContext';
+import { currentUser } from '@/lib/auth';
 
 type Result = { text: string; needsApproval: boolean };
 
@@ -10,6 +11,8 @@ type Result = { text: string; needsApproval: boolean };
  * Buys as an AI agent would: the demo agent sends a checkout to the account's
  * demo store, either signed (a trusted, verified agent) or unsigned (an unknown agent).
  */
+const buyerOf = (user: ReturnType<typeof currentUser>) => (user ? { name: user.name, email: user.email } : undefined);
+
 export function BuyButtons({ productId }: { productId: string }) {
   const { accountId } = useAccount();
   const [result, setResult] = useState<Result | null>(null);
@@ -21,7 +24,8 @@ export function BuyButtons({ productId }: { productId: string }) {
       const response = await fetch(`/api/demo-store/${accountId}/agent`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ productId, signed }),
+        // The agent buys for you: it tells the store who the purchase is for.
+        body: JSON.stringify({ productId, signed, buyer: buyerOf(currentUser()) }),
       });
       const body = (await response.json()) as { status?: string; error?: { code: string } };
       setResult({
