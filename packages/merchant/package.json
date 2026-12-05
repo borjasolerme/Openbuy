@@ -1,0 +1,19 @@
+{
+  "name": "@openbuy/merchant",
+  "version": "0.1.0",
+  "description": "Openbuy merchant SDK: 5 checks on AI-agent purchases (Web Bot Auth) + signed receipts",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  }
+}
