@@ -465,9 +465,10 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     options.onAnchors({
-      entry: project(ENTRY.clone().setY(0.05), width, height),
-      receipts: project(STACK.clone().setY(0.45), width, height),
-      blocked: project(EXIT, width, height),
+      // Each line leaves from the middle of its object's right side.
+      entry: project(ENTRY.clone().setY(0.02), width, height),
+      receipts: project(new THREE.Vector3(STACK.x + SLAB.w / 2 + 0.04, (MAX_SLABS / 2) * SLAB.gap, STACK.z), width, height),
+      blocked: project(exitStop.position.clone().add(new THREE.Vector3(0.06, 0, 0)), width, height),
     });
     renderer.render(scene, camera);
   }
