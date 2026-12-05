@@ -6,6 +6,7 @@ import {
   mandateFromStripeSpt,
   parseSignatureAgent,
   readAp2Mandates,
+  readBuyer,
   verifyReceipt,
 } from '../src/index.ts';
 import { createTestAgent } from '../src/testing.ts';
@@ -157,5 +158,37 @@ describe('receipts', () => {
 
     const altered = { ...signed, receipt: { ...signed.receipt, priceCharged: 1 } };
     expect(await verifyReceipt(altered, publicJwk)).toBe(false);
+  });
+});
+
+describe('buyer', () => {
+  const request = (body: unknown) =>
+    new Request('https://store.test/api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('reads ACP buyers and plain buyers, and ignores everything else', () => {
+    expect(readBuyer({ buyer: { first_name: ' Ada ', last_name: 'Lovelace', email: 'ada@example.com' } })).toEqual({
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+    });
+    expect(readBuyer({ buyer: { name: 'Grace Hopper' } })).toEqual({ name: 'Grace Hopper' });
+    expect(readBuyer({ buyer: { phone_number: '+1 555' } })).toBeUndefined();
+    expect(readBuyer({ buyer: 'Ada' })).toBeUndefined();
+    expect(readBuyer(null)).toBeUndefined();
+  });
+
+  it('puts the buyer on the decision, and the store\'s own customer wins', async () => {
+    const openbuy = createOpenbuy({ merchant: 'Test store' });
+    const claimed = await openbuy.evaluate(request({ buyer: { name: 'Ada Lovelace' } }), { stage: 'checkout', amount: 1_000 });
+    expect(claimed.buyer).toEqual({ name: 'Ada Lovelace' });
+
+    const known = await openbuy.evaluate(request({ buyer: { name: 'Someone else' } }), {
+      stage: 'checkout',
+      amount: 1_000,
+      buyer: { name: 'Grace Hopper', email: 'grace@example.com' },
+    });
+    expect(known.buyer).toEqual({ name: 'Grace Hopper', email: 'grace@example.com' });
+
+    const none = await openbuy.evaluate(request({}), { stage: 'checkout', amount: 1_000 });
+    expect(none.buyer).toBeUndefined();
   });
 });

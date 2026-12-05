@@ -110,6 +110,18 @@ describe('connecting to an Openbuy account', () => {
     });
   });
 
+  it('reports who the purchase is for and the checks that decided it', async () => {
+    const { openbuy, platform } = await setup();
+    await openbuy.evaluate(checkout({ buyer: { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com', phone_number: '+353 1 234' } }), {
+      amount: money(20),
+    });
+    await flush();
+    const event = platform.events.at(-1);
+    expect(event).toMatchObject({ type: 'decision', buyer: { name: 'Ada Lovelace', email: 'ada@example.com' } });
+    expect(event?.type === 'decision' && event.checks?.map((c) => c.check)).toEqual(expect.arrayContaining(['identity', 'rules']));
+    expect(JSON.stringify(event)).not.toContain('+353'); // phone numbers are not kept
+  });
+
   it('reports decisions and approvals to the dashboard, without payment credentials', async () => {
     const { openbuy, platform, buy } = await setup();
     const decision = await buy(money(450));

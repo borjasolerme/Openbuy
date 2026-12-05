@@ -1,6 +1,7 @@
 import { type Approval, approvalStatusAt } from './approvals.ts';
 import type {
   AgentIdentity,
+  Buyer,
   CheckResult,
   CheckoutIntent,
   Decision,
@@ -121,6 +122,11 @@ export interface EvaluateOptions {
   description?: string;
   /** Where the request came from (your CDN's IP geolocation). Shown on the dashboard's globe. */
   location?: RequestLocation;
+  /**
+   * Your own customer, when you know who is signed in. Takes precedence over
+   * the `buyer` the agent sends in the body. Shown on the dashboard.
+   */
+  buyer?: Buyer;
   abortSignal?: AbortSignal;
 }
 
@@ -314,6 +320,8 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       ...(evaluateOptions.description ? { description: evaluateOptions.description } : {}),
     };
     let extras: Pick<Decision, 'payment' | 'risk'> = {};
+    // The store's customer wins over what the agent claims (read below).
+    let buyer: Buyer | undefined = evaluateOptions.buyer;
     let idempotency: { key: string; fingerprint: string } | undefined;
 
     const finish = async (outcome: Pick<Decision, 'outcome'> & Record<string, unknown>): Promise<Decision> => {
@@ -329,6 +337,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
         client: clientKey,
         ...(ipHash === undefined ? {} : { ipHash }),
         ...(evaluateOptions.location ? { location: evaluateOptions.location } : {}),
+        ...(buyer ? { buyer } : {}),
         ...extras,
         ...outcome,
       } as Decision;
@@ -428,6 +437,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     intent.protocol = reading.protocol;
     if (reading.sessionId) intent.sessionId = reading.sessionId;
     if (reading.payment) extras = { ...extras, payment: reading.payment };
+    buyer ??= reading.buyer;
     mandates = [...reading.mandates, ...(evaluateOptions.mandates ?? [])];
     checks.push({
       check: 'identity',

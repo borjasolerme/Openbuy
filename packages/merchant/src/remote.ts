@@ -1,5 +1,5 @@
 import type { Approval } from './approvals.ts';
-import type { Decision, RequestLocation } from './model.ts';
+import type { Buyer, CheckResult, Decision, RequestLocation } from './model.ts';
 import { definePolicy, type Policy, type PolicyInput } from './policy.ts';
 
 /**
@@ -44,6 +44,10 @@ export interface DecisionEvent {
   description?: string;
   /** Where the request came from, from `evaluate`'s `location`. */
   location?: RequestLocation;
+  /** Who the purchase is for: `evaluate`'s `buyer`, else the `buyer` the agent sent. */
+  buyer?: Buyer;
+  /** Each check that ran and what it found, in order: why the decision went this way. */
+  checks?: CheckResult[];
 }
 
 /** What is sent to the dashboard when the person answers (or doesn't). */
@@ -76,6 +80,8 @@ export function toDecisionEvent(decision: Decision): DecisionEvent {
     policyVersion: decision.policyVersion,
     ...(intent.description ? { description: intent.description } : {}),
     ...(decision.location ? { location: decision.location } : {}),
+    ...(decision.buyer ? { buyer: decision.buyer } : {}),
+    checks: decision.checks,
   };
 }
 
