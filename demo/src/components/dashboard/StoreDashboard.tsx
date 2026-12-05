@@ -10,6 +10,7 @@ import { formatEur } from '@/lib/products';
 import { storeForUser, type Store } from '@/lib/stores';
 import { colors, fontSizes, media, radii, space } from '@/styles/tokens.stylex';
 import { Globe } from './Globe';
+import { PaymentDetails } from './PaymentDetails';
 
 const KEEP = 500;
 const LOG_ROWS = 12;
@@ -32,6 +33,9 @@ export function StoreDashboard() {
   const store = useMemo<Store | null>(() => (session ? storeForUser(JSON.parse(session) as User) : null), [session]);
   const [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
+  // By id, so the open details follow live updates (e.g. the person's answer).
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = useMemo(() => attempts?.find((a) => a.id === selectedId) ?? null, [attempts, selectedId]);
 
   // Snapshot, then live updates over Server-Sent Events.
   useEffect(() => {
@@ -114,7 +118,7 @@ export function StoreDashboard() {
               Latest attempts
             </Heading>
             <Text size="sm" tone="tertiary">
-              Agent · amount · result · reason
+              Click a payment for its details
             </Text>
           </Stack>
           {attempts === null ? (
@@ -128,7 +132,13 @@ export function StoreDashboard() {
           ) : (
             <ol {...stylex.props(styles.log)}>
               {attempts.slice(0, LOG_ROWS).map((a) => (
-                <li key={a.id} {...stylex.props(styles.row)}>
+                <li key={a.id} {...stylex.props(styles.item)}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(a.id)}
+                    aria-label={`Details: ${formatEur(a.amount)} ${a.productName}, ${OUTCOME_LABEL[a.outcome]}${a.buyer?.name ? `, for ${a.buyer.name}` : ''}`}
+                    {...stylex.props(styles.row)}
+                  >
                   <Text as="span" size="xs" tone="tertiary" mono xstyle={styles.time}>
                     {formatTime(a.at)}
                   </Text>
@@ -137,7 +147,8 @@ export function StoreDashboard() {
                       {a.agent}
                     </Text>
                     <Text as="span" size="xs" tone="tertiary">
-                      {a.from.city} · {a.verified ? a.agentOrigin : 'unsigned'}
+                      {a.buyer?.name ? `For ${a.buyer.name} · ` : ''}
+                      {a.from.city}
                     </Text>
                   </span>
                   <span {...stylex.props(styles.what)}>
@@ -156,12 +167,15 @@ export function StoreDashboard() {
                       {a.reason}
                     </Text>
                   </span>
+                  </button>
                 </li>
               ))}
             </ol>
           )}
         </Stack>
       </Card>
+
+      <PaymentDetails payment={selected} onClose={() => setSelectedId(null)} />
     </Stack>
   );
 }
@@ -278,16 +292,34 @@ const styles = stylex.create({
     flexDirection: 'column',
     listStyle: 'none',
   },
+  item: {
+    borderTopWidth: { default: '1px', ':first-child': 0 },
+    borderTopStyle: 'solid',
+    borderTopColor: colors.border,
+  },
+  // The whole row is a button that opens the payment's details.
   row: {
     display: 'grid',
     gridTemplateColumns: { default: '1fr auto', [media.md]: '72px 1.4fr 1fr 1.6fr' },
     alignItems: 'center',
     columnGap: space.md,
     rowGap: space.xs,
+    width: '100%',
     paddingBlock: space.sm,
-    borderTopWidth: { default: '1px', ':first-child': 0 },
-    borderTopStyle: 'solid',
-    borderTopColor: colors.border,
+    paddingInline: space.xs,
+    marginInline: `calc(-1 * ${space.xs})`,
+    boxSizing: 'content-box',
+    textAlign: 'start',
+    fontFamily: 'inherit',
+    color: 'inherit',
+    backgroundColor: { default: 'transparent', ':hover': colors.fill },
+    borderWidth: 0,
+    borderStyle: 'none',
+    borderRadius: radii.lg,
+    cursor: 'pointer',
+    outlineStyle: { default: 'none', ':focus-visible': 'solid' },
+    outlineWidth: '2px',
+    outlineColor: colors.focusRing,
   },
   time: {
     display: { default: 'none', [media.md]: 'block' },
