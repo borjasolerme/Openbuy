@@ -142,7 +142,7 @@ const oceanShader = {
     varying vec3 vView;
     void main() {
       float fresnel = pow(1.0 - max(dot(vNormal, vView), 0.0), 2.6);
-      gl_FragColor = vec4(mix(uOcean, uRim, fresnel * 0.85), 0.9 + fresnel * 0.1);
+      gl_FragColor = vec4(mix(uOcean, uRim, fresnel * 0.55), 0.9 + fresnel * 0.1);
     }`,
 };
 
@@ -156,7 +156,7 @@ const atmosphereShader = {
       // Back faces of a larger sphere. -dot(n, v) is ~0.5 where the globe's
       // edge is and 0 at the halo's outer edge: brightest on the globe, fading out.
       float glow = pow(smoothstep(0.0, 0.5, -dot(vNormal, vView)), 1.6);
-      gl_FragColor = vec4(uRim, glow * 0.5);
+      gl_FragColor = vec4(uRim, glow * 0.28);
     }`,
 };
 
@@ -179,7 +179,7 @@ const dotShader = {
       float twinkle = 0.78 + 0.22 * sin(uTime * (0.7 + aPhase * 1.6) + aPhase * 6.2831) * uMotion;
       vActivity = activity;
       // Front dots solid, limb fades, back dots faint through the ocean.
-      vAlpha = mix(0.07, 1.0, smoothstep(-0.15, 0.35, facing)) * twinkle;
+      vAlpha = mix(0.05, 0.85, smoothstep(-0.15, 0.35, facing)) * twinkle;
       gl_PointSize = uSize * (1.0 + activity * 0.7) * uPixelRatio * (${CAMERA_DISTANCE.toFixed(1)} / -mv.z);
       gl_Position = projectionMatrix * mv;
     }`,
