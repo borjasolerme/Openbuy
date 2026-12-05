@@ -62,22 +62,27 @@ export function Settings() {
   }
 
   return (
+    // Two independent columns, so a tall card doesn't leave a hole beside it.
     <div {...stylex.props(styles.grid)}>
-      <StoreCard />
-      <ConnectionCard connection={info.connection} now={now} />
-      <KeyCard />
-      <Card>
-        <Stack gap="md">
-          <CardTitle title="Account" />
-          <dl {...stylex.props(styles.rows)}>
-            <Row label="Account ID">
-              <Code>{info.id}</Code>
-            </Row>
-            <Row label="Email">{info.email}</Row>
-            <Row label="Created">{new Date(info.createdAt).toLocaleDateString()}</Row>
-          </dl>
-        </Stack>
-      </Card>
+      <div {...stylex.props(styles.column)}>
+        <StoreCard />
+        <Card>
+          <Stack gap="md">
+            <CardTitle title="Account" />
+            <dl {...stylex.props(styles.rows)}>
+              <Row label="Account ID">
+                <Code>{info.id}</Code>
+              </Row>
+              <Row label="Email">{info.email}</Row>
+              <Row label="Created">{new Date(info.createdAt).toLocaleDateString()}</Row>
+            </dl>
+          </Stack>
+        </Card>
+      </div>
+      <div {...stylex.props(styles.column)}>
+        <ConnectionCard connection={info.connection} now={now} />
+        <KeyCard />
+      </div>
     </div>
   );
 }
@@ -254,6 +259,12 @@ const styles = stylex.create({
     gridTemplateColumns: { default: '1fr', [media.lg]: '1fr 1fr' },
     gap: space.lg,
     alignItems: 'start',
+  },
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.lg,
+    minWidth: 0,
   },
   form: {
     display: 'flex',
