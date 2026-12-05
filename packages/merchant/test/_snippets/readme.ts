@@ -1,6 +1,6 @@
 // Typechecks the code shown in the READMEs.
 import {
-  approvalResponse, createOpenbuy, decideCheckout, definePolicy, explainDecision, generateReceiptKey, money, policyToCode, policyToInput, rejectResponse, verifyReceipt,
+  approvalResponse, chatReviewer, confirmationFor, createOpenbuy, decideCheckout, definePolicy, explainDecision, generateReceiptKey, guidanceFor, jevReviewer, money, policyToCode, policyToInput, rejectResponse, verifyReceipt,
 } from '../../src/index.ts';
 
 const policy = definePolicy({
@@ -54,4 +54,29 @@ export async function POST(request: Request) {
   }
   await openbuy.recordSpend(decision);
   return Response.json({ status: 'approved' });
+}
+
+// Review and guidance
+const reviewed = createOpenbuy({
+  merchant: 'Your store',
+  review: { mode: 'decide', reviewer: jevReviewer({ apiKey: 'or_x', model: 'typesafe/jev-1.14' }) },
+});
+createOpenbuy({
+  merchant: 'Your store',
+  review: { mode: 'advise', timeoutMs: 12_000, reviewer: chatReviewer({ apiKey: 'or_x', model: 'openai/gpt-6-luna' }) },
+});
+const unclear = await reviewed.evaluate(new Request('https://store.test/checkout', { method: 'POST' }), { amount: 34_000 });
+if (unclear.outcome === 'needs_approval') {
+  const pending = await reviewed.requestApproval(unclear);
+  Response.json({ status: 'needs_approval', approval_id: pending.id, guidance: guidanceFor(unclear) }, { status: 202 });
+}
+
+// Confirmation after a payment
+const bought = await openbuy.evaluate(new Request('https://store.test/checkout', { method: 'POST' }), { amount: 1_500, description: 'USB-C cable' });
+if (bought.outcome === 'allow') {
+  const paidReceipt = await openbuy.issueReceipt(bought, { priceCharged: 1_500, paymentRef: 'pi_x', paymentProvider: 'stripe' });
+  Response.json({
+    status: 'approved',
+    confirmation: confirmationFor(paidReceipt, { paidWith: 'card', receiptUrl: `https://store.example/receipts/${paidReceipt.receipt.attemptId}` }),
+  });
 }

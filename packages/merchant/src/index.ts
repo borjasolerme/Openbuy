@@ -6,7 +6,7 @@
  * authorize, how is the checkout done, and what does it pay with.
  */
 export { createOpenbuy, detectStage, rejectResponse } from './openbuy.ts';
-export type { EvaluateOptions, Openbuy, OpenbuyOptions, RiskContext } from './openbuy.ts';
+export type { EvaluateOptions, Openbuy, OpenbuyOptions } from './openbuy.ts';
 
 // Policy: how much to accept and when to ask the person
 export { decideCheckout, DEFAULT_POLICY, definePolicy, money, policyToCode, policyToInput } from './policy.ts';
@@ -24,6 +24,25 @@ export type {
 export { approvalResponse, approvalStatusAt } from './approvals.ts';
 export type { Approval, ApprovalStatus } from './approvals.ts';
 
+// Telling the agent: what happened, what to say to the person, what to do next
+export { approvalGuidance, guidanceFor } from './guidance.ts';
+export type { AgentGuidance } from './guidance.ts';
+
+// Review: an optional decision model for the unclear cases (Jev, or any chat model)
+export { chatReviewer, jevReviewer, REVIEW_MODES, reviewSignals, reviewVerdict } from './review.ts';
+export type {
+  ChatReviewerOptions,
+  JevReviewerOptions,
+  ReviewCause,
+  Reviewer,
+  ReviewMode,
+  ReviewOption,
+  ReviewOptions,
+  ReviewResult,
+  ReviewSignals,
+  ReviewVerdict,
+} from './review.ts';
+
 export type {
   AgentIdentity,
   CheckoutIntent,
@@ -37,7 +56,6 @@ export type {
   RejectCode,
   RejectDecision,
   RequestLocation,
-  RiskAssessment,
   Stage,
 } from './model.ts';
 
@@ -51,7 +69,8 @@ export { DIRECTORY_PATH } from './signatures/directory.ts';
 export { jwkThumbprint } from './signatures/keys.ts';
 
 // Mandates and checkout protocols (AP2, ACP, Stripe Shared Payment Tokens)
-export { readAp2Mandates } from './protocols/ap2.ts';
+export { MandateVerificationError, readAp2Mandates } from './protocols/ap2.ts';
+export type { MandateIssuer, ReadMandatesOptions } from './protocols/ap2.ts';
 export { mandateFromAcpAllowance, mandateFromStripeSpt, readAcpRequest } from './protocols/acp.ts';
 export { readBuyer } from './protocols/index.ts';
 export type { AcpRequestInfo } from './protocols/acp.ts';
@@ -68,8 +87,8 @@ export { createMemoryStore } from './store.ts';
 export type { IdempotencyRecord, MemoryStoreOptions, OpenbuyStore } from './store.ts';
 
 // Receipts
-export { buildDisputeEvidence, canonicalJson, generateReceiptKey, verifyReceipt } from './receipt.ts';
-export type { DisputeEvidence, Receipt, ReceiptDetails, SignedReceipt } from './receipt.ts';
+export { buildDisputeEvidence, canonicalJson, confirmationFor, generateReceiptKey, orderReference, verifyReceipt } from './receipt.ts';
+export type { DisputeEvidence, PurchaseConfirmation, Receipt, ReceiptDetails, SignedReceipt } from './receipt.ts';
 
 // Debugging
 export { explainDecision } from './debug.ts';

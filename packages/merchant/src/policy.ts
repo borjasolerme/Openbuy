@@ -1,4 +1,5 @@
 import type { Mandate, RejectCode } from './model.ts';
+import type { ReviewCause } from './review.ts';
 
 /**
  * The store's policy: how much to accept, and when to ask the person.
@@ -242,7 +243,7 @@ export type CheckoutRuling = {
   limits?: AgentLimits;
 } & (
   | { outcome: 'allow'; detail: string }
-  | { outcome: 'needs_approval'; reason: string }
+  | { outcome: 'needs_approval'; reason: string; cause: ReviewCause }
   | { outcome: 'reject'; status: 401 | 403; code: RejectCode; reason: string }
 );
 
@@ -343,15 +344,16 @@ export function decideCheckout(policy: Policy, facts: CheckoutFacts): CheckoutRu
   }
 
   if (facts.agent === 'unknown') {
-    return { outcome: 'needs_approval', reason: 'Unknown agent: the person must approve', limits };
+    return { outcome: 'needs_approval', reason: 'Unknown agent: the person must approve', cause: 'unknown_agent', limits };
   }
   if (limits.alwaysAsk) {
-    return { outcome: 'needs_approval', reason: 'The policy asks the person for every purchase', limits };
+    return { outcome: 'needs_approval', reason: 'The policy asks the person for every purchase', cause: 'always_ask', limits };
   }
   if (amount > limits.autoApproveMax) {
     return {
       outcome: 'needs_approval',
       reason: `${fmt(amount, currency)} is above the ${fmt(limits.autoApproveMax, currency)} auto-approve limit`,
+      cause: 'amount',
       limits,
     };
   }

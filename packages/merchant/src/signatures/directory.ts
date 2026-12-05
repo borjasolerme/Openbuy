@@ -18,7 +18,8 @@ interface CachedDirectory {
 }
 
 /**
- * Fetches and caches agents' public keys.
+ * Fetches and caches agents' public keys: from a Web Bot Auth key directory,
+ * or from a UCP profile. Both are JSON documents with a `keys` JWK Set.
  *
  * Not verified yet: the directory response's own signature. The directory is
  * trusted because it is fetched over HTTPS from an origin the store listed.
@@ -68,7 +69,7 @@ export class KeyDirectory {
         const kid = (jwk as { kid?: unknown }).kid;
         if (typeof kid === 'string') keys.set(kid, jwk);
       } catch {
-        // Not an Ed25519 key: skip it.
+        // A key type the SDK does not verify: skip it.
       }
     }
     return keys;

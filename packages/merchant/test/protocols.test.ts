@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createOpenbuy,
   generateReceiptKey,
+  MandateVerificationError,
   mandateFromAcpAllowance,
   mandateFromStripeSpt,
   parseSignatureAgent,
@@ -101,7 +102,7 @@ describe('AP2 mandates', () => {
   });
 
   it('throws on something that is not an SD-JWT', async () => {
-    await expect(readAp2Mandates('not-a-token')).rejects.toThrow(SyntaxError);
+    await expect(readAp2Mandates('not-a-token')).rejects.toThrow(MandateVerificationError);
   });
 });
 

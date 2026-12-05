@@ -1,4 +1,5 @@
 import type { Mandate } from '../model.ts';
+import { isObject, keyByKid, MandateVerificationError, readChain, verifyChain, type Json, type JsonObject } from './sdjwt.ts';
 
 /**
  * AP2 (Agent Payments Protocol) v0.2 mandates.
@@ -8,12 +9,16 @@ import type { Mandate } from '../model.ts';
  * - `mandate.payment.open.1`  / `mandate.payment.1`
  *
  * An open mandate holds the person's constraints, given once, for an agent
- * acting alone. A closed mandate authorizes one specific checkout or payment.
+ * acting alone. A closed mandate authorizes one specific checkout or payment,
+ * and is chained to the open one: `open~…~~closed~…~`.
  *
- * NOT VERIFIED YET: this reads what a mandate says but does not check its
- * signatures (issuer, key binding, `sd_hash` chain). Every mandate it returns
- * has `verified: false`. That is safe for limits, because a mandate can only
- * make them stricter, but it is not proof that the person approved anything.
+ * With `issuers`, the chain is verified (see sdjwt.ts): the first token's
+ * signature against a listed issuer, every later token against the key the
+ * token before it delegated, and the hashes that bind them. Mandates from a
+ * verified chain have `verified: true`. Without `issuers`, or from an issuer
+ * that is not listed, mandates are read as they are and have
+ * `verified: false`: still safe for limits, because a mandate can only make
+ * them stricter, but not proof that the person approved anything.
  */
 const MANDATE_TYPES = new Set([
   'mandate.checkout.open.1',
@@ -22,12 +27,19 @@ const MANDATE_TYPES = new Set([
   'mandate.payment.1',
 ]);
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+/** Someone whose signature on a mandate the store accepts: a wallet, a credential provider, an agent provider. */
+export interface MandateIssuer {
+  name: string;
+  /** Public keys (JWK). The mandate's header names one by `kid`: the key's own `kid`, or its RFC 7638 thumbprint. */
+  keys: readonly JsonWebKey[];
+}
 
-const decodeJson = (segment: string): Json => JSON.parse(Buffer.from(segment, 'base64url').toString('utf8')) as Json;
-
-const isObject = (value: Json | undefined): value is { [key: string]: Json } =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+export interface ReadMandatesOptions {
+  /** Issuers whose mandates are verified. Without any, mandates are only read. */
+  issuers?: readonly MandateIssuer[];
+  /** Current time in milliseconds. Default now. */
+  nowMs?: number;
+}
 
 /** AP2 amounts are integers in minor units; tolerate decimal major units, as some examples show. */
 const toMinorUnits = (value: Json | undefined): number | undefined =>
@@ -37,61 +49,7 @@ const toMinorUnits = (value: Json | undefined): number | undefined =>
       ? value
       : Math.round(value * 100);
 
-/** Expand an SD-JWT into its full claims, using the disclosures that were sent. */
-async function expandSdJwt(sdJwt: string): Promise<Json> {
-  const [issuerJwt, ...rest] = sdJwt.split('~');
-  const payloadSegment = issuerJwt?.split('.')[1];
-  if (!payloadSegment) throw new SyntaxError('Not an SD-JWT');
-
-  // digest → disclosed property ([salt, name, value]) or array element ([salt, value])
-  const disclosed = new Map<string, { name?: string; value: Json }>();
-  for (const disclosure of rest) {
-    if (!disclosure || disclosure.includes('.')) continue; // empty tail or key-binding JWT
-    const parsed = decodeJson(disclosure);
-    if (!Array.isArray(parsed)) continue;
-    const digest = Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(disclosure, 'ascii'))).toString(
-      'base64url',
-    );
-    if (parsed.length === 3 && typeof parsed[1] === 'string') {
-      disclosed.set(digest, { name: parsed[1], value: parsed[2] as Json });
-    } else if (parsed.length === 2) {
-      disclosed.set(digest, { value: parsed[1] as Json });
-    }
-  }
-
-  const expand = (node: Json): Json => {
-    if (Array.isArray(node)) {
-      const out: Json[] = [];
-      for (const item of node) {
-        const digest = isObject(item) && Object.keys(item).length === 1 ? item['...'] : undefined;
-        if (typeof digest === 'string') {
-          const hit = disclosed.get(digest);
-          if (hit) out.push(expand(hit.value)); // undisclosed elements are dropped
-        } else {
-          out.push(expand(item));
-        }
-      }
-      return out;
-    }
-    if (!isObject(node)) return node;
-    const out: { [key: string]: Json } = {};
-    for (const [key, value] of Object.entries(node)) {
-      if (key === '_sd' && Array.isArray(value)) {
-        for (const digest of value) {
-          const hit = typeof digest === 'string' ? disclosed.get(digest) : undefined;
-          if (hit?.name !== undefined) out[hit.name] = expand(hit.value);
-        }
-      } else if (key !== '_sd_alg') {
-        out[key] = expand(value);
-      }
-    }
-    return out;
-  };
-
-  return expand(decodeJson(payloadSegment));
-}
-
-function findMandates(node: Json, found: { [key: string]: Json }[] = []): { [key: string]: Json }[] {
+function findMandates(node: Json, found: JsonObject[] = []): JsonObject[] {
   if (Array.isArray(node)) {
     for (const item of node) findMandates(item, found);
   } else if (isObject(node)) {
@@ -109,8 +67,9 @@ function merchantNames(merchant: Json | undefined): string[] {
     .filter((value): value is string => typeof value === 'string');
 }
 
-function toMandate(claims: { [key: string]: Json }): Mandate {
-  const mandate: Mandate = { source: 'ap2', kind: claims.vct as string, verified: false };
+function toMandate(claims: JsonObject, issuer: string | undefined): Mandate {
+  const mandate: Mandate = { source: 'ap2', kind: claims.vct as string, verified: issuer !== undefined };
+  if (issuer !== undefined) mandate.issuer = issuer;
   if (typeof claims.exp === 'number') mandate.expiresAt = new Date(claims.exp * 1000).toISOString();
 
   // Closed payment mandate: the exact amount the person (or agent) authorized.
@@ -142,9 +101,31 @@ function toMandate(claims: { [key: string]: Json }): Mandate {
 }
 
 /**
- * Read the AP2 mandates inside an SD-JWT, without verifying signatures.
- * Throws `SyntaxError` if the token is not a readable SD-JWT.
+ * Read the AP2 mandates in an SD-JWT or a `~~`-joined chain, verifying the
+ * chain when its issuer is one of `options.issuers`.
+ *
+ * @throws {MandateVerificationError} when the token is not a readable SD-JWT,
+ *   or a listed issuer's chain does not verify (forged, tampered with, expired).
  */
-export async function readAp2Mandates(sdJwt: string): Promise<Mandate[]> {
-  return findMandates(await expandSdJwt(sdJwt)).map(toMandate);
+export async function readAp2Mandates(token: string, options: ReadMandatesOptions = {}): Promise<Mandate[]> {
+  const issuers = options.issuers ?? [];
+  if (issuers.length === 0) return (await readChain(token)).flatMap((claims) => findMandates(claims)).map((m) => toMandate(m, undefined));
+
+  let issuer: string | undefined;
+  const result = await verifyChain(token, {
+    nowMs: options.nowMs ?? Date.now(),
+    async issuerKey(header) {
+      for (const candidate of issuers) {
+        const key = await keyByKid(candidate.keys, header.kid);
+        if (key) {
+          issuer = candidate.name;
+          return key;
+        }
+      }
+      return undefined;
+    },
+  });
+  return result.mandates.flatMap((claims) => findMandates(claims)).map((m) => toMandate(m, result.verified ? issuer : undefined));
 }
+
+export { MandateVerificationError };

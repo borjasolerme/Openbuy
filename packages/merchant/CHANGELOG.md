@@ -9,10 +9,31 @@ version may include breaking changes.
 
 Nothing has been published to npm yet. This is what the first release will contain.
 
+### Fixed
+
+- `detectStage()` reads UCP's `/checkout-sessions/…` as a checkout. It was read as browsing, which skipped the rules.
+
 ### Added
 
 - `createOpenbuy()` with `evaluate()`: rate limit, `Idempotency-Key` replay,
-  identity, stage, rules and risk, returning `allow`, `needs_approval` or `reject`.
+  identity, stage, rules and review, returning `allow`, `needs_approval` or `reject`.
+- Review (check 5): an optional decision model for the checkouts the rules
+  would send to the person. `review: { mode, reviewer }` with modes `off`,
+  `advise` and `decide`. The model answers one question, the chance of abuse or
+  a mistake (`review.risk`); fixed thresholds in `reviewVerdict()` decide.
+  `jevReviewer()` calls TypeSafe's Jev through OpenRouter's Decisions API or
+  TypeSafe's own, `chatReviewer()` any OpenAI-compatible chat model; the
+  signals are built by `reviewSignals()`. With an `account`, the mode comes
+  from the dashboard's Settings and Openbuy's model answers. Replaces the
+  advisory `risk` hook. New reject code `declined_by_review`.
+- Confirmation for the person: `confirmationFor(receipt)` gives a short order
+  reference (`orderReference`), the amount, how it was paid, who approved it
+  and the receipt links, for the agent to relay after a payment. The receipt
+  now carries the item (`description`), and reported decisions the store's name
+  (`store`).
+- Guidance for the agent: `guidanceFor(decision)` and
+  `approvalGuidance(approval)` say what to tell the person, what to do next and
+  whether a retry can work. `rejectResponse` and `approvalResponse` include it.
 - `definePolicy()`, `DEFAULT_POLICY`, `money()` and the pure `decideCheckout()`:
   limits for verified and unknown agents, per-agent overrides and blocks, daily
   and monthly limits, accepted currencies, approval timeout and rate limit.

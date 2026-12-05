@@ -246,7 +246,7 @@ What `evaluate()` answers, with the default policy. Each row has a test.
 | 2 | Who are you? | Verifies the HTTP Message Signature against your trusted agents | `401 invalid_signature`, `untrusted_agent`, `replayed_signature`, `body_binding_mismatch` |
 | 3 | Stage | Browse, cart or checkout. A browsing signature can't pay | `403 tag_not_allowed` |
 | 4 | Rules | Your policy, lowered by any mandate | `401 signature_required`, `403 over_limit`, `monthly_limit`, `daily_limit`, `agent_blocked`, `currency_not_accepted`, `mandate_*` |
-| 5 | Risk | Your hook, called for grey cases. Advisory only | never |
+| 5 | Review | Optional. A decision model looks at the cases the rules would send to the person. Off by default. See [Review](#review-a-decision-model-for-the-unclear-cases) | `403 declined_by_review` |
 
 Two things run before the checks:
 
@@ -300,8 +300,8 @@ signatures with different parameters. The signature's `tag` picks the profile:
 | Tag | Used by | Allowed at | Must sign | Nonce | Longest validity |
 | --- | ------- | ---------- | --------- | ----- | ---------------- |
 | `web-bot-auth` | Web Bot Auth | any stage | `@authority` or `@target-uri`, plus `signature-agent` when sent | checked if sent | 24 h |
-| `agent-browser-auth` | Visa TAP, Mastercard Agent Pay | browse, cart | `@authority`, `@path` | required | 8 min |
-| `agent-payer-auth` | Visa TAP, Mastercard Agent Pay | any stage | `@authority`, `@path` | required | 8 min |
+| `agent-browser-auth` | Visa TAP | browse, cart | `@authority`, `@path` | required | 8 min |
+| `agent-payer-auth` | Visa TAP | any stage | `@authority`, `@path` | required | 8 min |
 | `agent-pay-auth` | Mastercard Agent Pay | any stage | `@authority` or `@target-uri` | required | 24 h |
 
 Tags are matched without regard to case: Mastercard writes its tag both
@@ -372,6 +372,194 @@ return approvalResponse(current); // 202 pending · 402 declined or expired · 2
 An approval nobody answered within `policy.approvalTimeoutMs` is `expired`. No
 timer runs: the status is worked out from the clock when it is read. Answering
 an approval that is no longer pending changes nothing.
+
+## Telling the agent
+
+A status code is not enough for an agent to explain a refusal to the person it
+buys for. Every response the SDK builds carries `guidance`, written for the
+agent to relay and act on:
+
+```json
+{
+  "error": { "code": "over_limit", "message": "650.00 EUR is above the 500.00 EUR limit" },
+  "attempt_id": "5f0c…",
+  "guidance": {
+    "message": "The store does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.",
+    "action": "ask_person",
+    "next": "Tell the person. They can buy it themselves on the store’s site, or pick something else.",
+    "can_retry": false
+  }
+}
+```
+
+| Field | For |
+| ----- | --- |
+| `message` | One or two plain sentences the agent can show the person as they are. |
+| `action` | `proceed`, `wait_for_approval`, `ask_person`, `retry_later`, `fix_request` or `stop`. |
+| `next` | The agent's next step, in one sentence. |
+| `can_retry` | Whether sending the same request again can succeed. |
+
+`rejectResponse` and `approvalResponse` include it. For a response you build
+yourself, call `guidanceFor(decision)` or `approvalGuidance(approval)`:
+
+```ts
+if (decision.outcome === 'needs_approval') {
+  const approval = await openbuy.requestApproval(decision);
+  return Response.json({ status: 'needs_approval', approval_id: approval.id, guidance: guidanceFor(decision) }, { status: 202 });
+}
+```
+
+The guidance says only what the decision's own reason says. It never includes
+the review's risk number, another customer's data, or which signal tripped a
+refusal by the review. An ACP request keeps ACP's flat error shape
+(`{ type, code, message }`) without `guidance`.
+
+### After a payment: the confirmation
+
+A payment provider's id ("2c28f79e-be01-…") means nothing to the person who
+bought. `confirmationFor(receipt)` turns the signed receipt into what they
+need: a short order reference, what was paid and how, who approved it, and
+where the receipt is.
+
+```ts
+const receipt = await openbuy.issueReceipt(decision, { priceCharged, paymentRef, paymentProvider: 'stripe' });
+return Response.json({
+  status: 'approved',
+  confirmation: confirmationFor(receipt, {
+    paidWith: 'card',
+    receiptUrl: `https://store.example/receipts/${receipt.receipt.attemptId}`, // your page for the person
+    providerReceiptUrl: charge.receipt_url, // e.g. Stripe's hosted receipt
+  }),
+});
+```
+
+```json
+{
+  "reference": "OB-BF50-ABD3",
+  "message": "Paid: USB-C cable for 15.00 EUR at Volt Electronics, by card. The order reference is OB-BF50-ABD3.",
+  "store": "Volt Electronics",
+  "item": "USB-C cable",
+  "amount": "15.00 EUR",
+  "paid_at": "2026-12-05T13:16:46.199Z",
+  "paid_with": "card",
+  "approved_by": "store rules",
+  "receipt_url": "https://store.example/receipts/ea476983-…",
+  "provider_receipt_url": "https://pay.stripe.com/receipts/…",
+  "payment_reference": "pi_3UjIpV…",
+  "keep": "Quote OB-BF50-ABD3 to Volt Electronics for delivery, a return or a refund. The receipt is signed by the store and is the proof of purchase."
+}
+```
+
+- `reference` (`orderReference(receipt)`) is what the person quotes to the
+  store. It is derived from the receipt's id, so the store can find the receipt
+  from it.
+- `payment_reference` is the bank's or processor's id: what to give them in a
+  dispute. The agent should not read it out unless asked.
+- `item` is `evaluate`'s `description`, which is now part of the signed receipt.
+- Never send the person a link they cannot open, such as your payment
+  provider's dashboard.
+
+## Review: a decision model for the unclear cases
+
+The rules decide every clear case alone. Between "pay at once" and "blocked"
+is a band where the store asks the person. Check 5 can put a decision model on
+that band, so the person is asked less often for purchases that are plainly
+fine, and obvious abuse is refused without bothering them. It is off by default.
+
+```ts
+import { createOpenbuy, jevReviewer } from '@openbuy/merchant';
+
+const openbuy = createOpenbuy({
+  merchant: 'Your store',
+  review: {
+    mode: 'decide', // 'off' (default) · 'advise' · 'decide'
+    reviewer: jevReviewer({ apiKey: process.env.OPENROUTER_API_KEY! }),
+  },
+});
+```
+
+With an Openbuy `account` you need neither the reviewer nor a model key: switch
+it on in the dashboard's Settings and the SDK asks Openbuy's model. The mode set
+there wins over the one in your code, like the guardrails.
+
+| Mode | What happens in an unclear case |
+| ---- | ------------------------------- |
+| `off` | The person is asked. The model is not called. |
+| `advise` | The person is asked. The model's answer is recorded on the decision (`decision.review`) and shown in the dashboard, so you can compare it with what people answered before trusting it. |
+| `decide` | No sign of abuse → paid without asking. Clear signs → `403 declined_by_review`. Anything else → the person is asked. |
+
+**The model.** [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev)
+is TypeSafe's first "System One" model: it is given a state and typed
+questions and returns typed answers with probabilities, with no text to parse.
+`jevReviewer` calls it through
+[OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions)
+(`POST /api/alpha/decisions`, model `typesafe/jev-1.14`), or with
+`via: 'typesafe'` through [TypeSafe's own API](https://docs.typesafe.ai/introduction).
+OpenRouter lists it at $0.042 per million input tokens. In our runs an answer
+took 0.2 to 0.7 seconds.
+
+**One question.** The SDK sends the facts of the checkout as the state, and one
+yes/no question (a "noul"): *do the facts show signs of abuse, fraud or a
+mistake, such as a burst of spending, resellable goods bought in bulk, a
+missing description, or a mandate that is expired or too small?* The answer is
+the probability of yes, kept as `review.risk`.
+
+The model is not asked whether to skip the person. We tried: it answered no
+for every purchase, because the state shows that the store's own rule is to
+ask. Skipping the person is the store's policy, which `mode: 'decide'`
+expresses; the model only reads the facts.
+
+**The decision stays in code.** Fixed thresholds turn the risk into the outcome
+(`reviewVerdict`, a pure function):
+
+| Condition | Verdict |
+| --------- | ------- |
+| risk ≥ 0.9 (`refuseAt`) | refuse |
+| risk ≤ 0.1 (`approveBelow`), and the amount was the only doubt | approve |
+| anything else | ask the person |
+
+**What it can never do**, whatever it answers (each has a test):
+
+- Change a checkout the rules already allowed or blocked. It is not even called.
+- Raise a limit or pass a mandate: the rules run first and are final.
+- Approve an agent that sent no signature, or a store whose policy asks the
+  person for every purchase. There it can only refuse or leave the question
+  with the person.
+- Decide when it is slow (`timeoutMs`, default 2.5 s), fails, refuses the
+  question, or answers something that is not a number from 0 to 1. The person
+  is asked.
+
+**What the model sees** (`ReviewSignals`, built by `reviewSignals`): the store's
+name; the amount, description and protocol of the purchase; why the rules ask
+the person and the limits that apply; whether the agent is verified, and its
+name, origin, protocol and signature tag; each mandate's source, kind, limits,
+minutes to expiry and whether its signature was verified; what the agent spent
+today and this month; whether a buyer was named; the country and city of the
+request; and the time. It never gets a name, an email, an IP address or a
+payment credential.
+
+**Repeatability.** Checks 1 to 4 are deterministic. The review is not
+guaranteed to be: asking Jev the same question again gave us nearly the same
+number each time (within a few points), but its documentation does not promise
+it, and an alias such as `~typesafe/jev-latest` moves when a new model ships.
+The default is a pinned version. Run `advise` first: the thresholds above come
+from a handful of sample checkouts, not from an evaluation on your traffic.
+Every answer is recorded on the decision with the model's name.
+
+**Other models: `chatReviewer`.** It asks the same question of any
+OpenAI-compatible chat model:
+
+```ts
+review: { mode: 'advise', timeoutMs: 12_000, reviewer: chatReviewer({ apiKey, model: 'openai/gpt-6-luna' }) }
+```
+
+A chat model is slower (seconds) and can answer the same question differently
+each time, even at temperature 0. So `chatReviewer` asks three times in
+parallel (`samples`) and averages: when the samples disagree, the average
+lands between the thresholds and the person is asked.
+
+A reviewer is any function `(signals, { abortSignal }) => { model, risk }`,
+so you can plug in your own model.
 
 ## Receipts
 
@@ -467,8 +655,7 @@ tag.
 | `acpVersions` | The ACP `API-Version` values your checkout implements. |
 | `store` | Where limits, nonces, approvals, idempotency keys and the attempt log live. Implement `OpenbuyStore` over Redis or a database when you run more than one server process. The default is in memory. |
 | `signatureProfiles` | New or changed signature tags. |
-| `risk` | Your risk model, called for checkouts that need approval. It is advisory: recorded on the decision, never able to allow or block. |
-| `riskTimeoutMs` | How long to wait for `risk` (default 2 s). A hook that is slow, throws or returns nonsense is skipped and recorded as a failed check; the checkout continues. |
+| `review` | The decision model for unclear cases: `mode`, `reviewer`, thresholds and timeout. See [Review](#review-a-decision-model-for-the-unclear-cases). |
 | `ipHashSalt` | Keeps IP hashes comparable across restarts and servers. |
 | `fetch`, `now` | Injected in tests. |
 
@@ -503,9 +690,10 @@ above `blockAbove`, charging more than the price evaluated).
   approval.
 - **Visa body objects are bound, not verified.** `agenticConsumer` and
   `agenticPaymentContainer` must repeat the HTTP signature's `nonce` and key,
-  but their own signatures are not checked. Those two field names are not
-  confirmed against Visa's specification, which needs a Visa Developer login to
-  read: check them before relying on this.
+  but their own signatures are not checked, and what they carry (the consumer's
+  id token, country, device data, card metadata) is not read. Visa's
+  [specification](https://developer.visa.com/docs/trusted-agent-protocol/trusted-agent-protocol-specifications)
+  leaves a mismatch in the consumer object to the merchant; the SDK refuses it.
 - **Key directory responses are not signature-checked.** They are trusted
   because they come over HTTPS from an origin you listed.
 - **ACP.** Its own `Signature` and `Timestamp` headers are not verified. There
@@ -516,12 +704,30 @@ above `blockAbove`, charging more than the price evaluated).
   allowed payees are ignored: line items, execution date, recurrence, allowed
   instruments. The merchant's own AP2 duties (signing the checkout, returning
   receipts) are not implemented.
-- **Web Bot Auth.** RSA and EC keys are not supported.
-- **Mastercard Agent Pay.** The `agent-pay-auth` tag is verified, but
-  Mastercard does not publish its required components or validity window, so
-  that profile uses the Web Bot Auth ones. The signature Mastercard describes
-  over the payment data and nonce is not verified. Registering an agent or
-  getting agentic tokens needs Mastercard onboarding: there is no public API.
+- **Web Bot Auth.** RSA and EC keys are not supported. `Content-Digest` is not
+  compared with the body, so a signature that covers it does not yet prove the
+  body was not changed. The SDK follows the string and dictionary forms of
+  `Signature-Agent`; the current draft is
+  [draft-ietf-webbotauth-httpsig-protocol](https://datatracker.ietf.org/wg/webbotauth/documents/).
+- **UCP** (Universal Commerce Protocol). AP2 mandates carried in a UCP checkout
+  are read, and `/checkout-sessions/…` is treated as a checkout. UCP's own
+  request signature (no `tag`, ES256, key from the `UCP-Agent` profile) is not
+  supported: such a request is refused as an invalid signature.
+- **Signals the SDK does not read yet**, which a decision model could use:
+  ACP's `buyer.authentication_status`, `risk_signals` and 3-D Secure result;
+  AP2's `risk_data`; Visa's contextual data; the age of the signature. The
+  review sees only what `ReviewSignals` lists.
+- **An agent the store authenticated itself** (an ACP bearer token, Stripe's
+  `agent_details`) cannot be passed to `evaluate` yet, so an ACP agent that does
+  not sign with RFC 9421 counts as unknown.
+- **Mastercard Agent Pay.** The `agent-pay-auth` tag is verified, with a looser
+  profile than Mastercard's
+  [guide](https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/)
+  now describes (`@authority` and `@path`, a nonce, at most 8 minutes): the SDK
+  accepts `@authority` or `@target-uri` and up to 24 hours. Tighten it with
+  `signatureProfiles` until the default changes. The signature Mastercard
+  describes over the payment data is not verified, and its agentic token is not
+  read. Registering an agent needs Mastercard onboarding: there is no public API.
 - **Visa** has not published its final key directory URL. Set `directoryUrl`
   or `keys` on the trusted agent.
 - **Ed25519 only.** RSA-PSS is not supported, and neither is the non-standard

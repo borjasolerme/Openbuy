@@ -1,6 +1,6 @@
 import type { AgentIdentity, Buyer, CheckoutIntent, Mandate, PaymentCredential } from '../model.ts';
 import { readAcpRequest } from './acp.ts';
-import { readAp2Mandates } from './ap2.ts';
+import { MandateVerificationError, readAp2Mandates, type ReadMandatesOptions } from './ap2.ts';
 
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -16,6 +16,8 @@ export interface ProtocolReading {
   buyer?: Buyer;
   /** Set when an object in the body is not bound to the request's HTTP signature. */
   bindingError?: string;
+  /** Set when a mandate from a listed issuer does not verify: forged, tampered with, or out of date. */
+  mandateError?: string;
 }
 
 /**
@@ -48,7 +50,7 @@ function readVisaTapObjects(body: Obj, agent: AgentIdentity, reading: ProtocolRe
  * UCP carrying AP2 mandates: the checkout mandate is at `ap2.checkout_mandate`
  * and the payment mandate is the token of a payment instrument.
  */
-async function readUcpAp2(body: Obj, reading: ProtocolReading): Promise<void> {
+async function readUcpAp2(body: Obj, reading: ProtocolReading, options: ReadMandatesOptions): Promise<void> {
   const tokens: string[] = [];
   if (isObj(body.ap2) && typeof body.ap2.checkout_mandate === 'string') tokens.push(body.ap2.checkout_mandate);
 
@@ -65,9 +67,14 @@ async function readUcpAp2(body: Obj, reading: ProtocolReading): Promise<void> {
   reading.protocol = 'ucp';
   for (const token of tokens) {
     try {
-      reading.mandates.push(...(await readAp2Mandates(token)));
-    } catch {
-      reading.bindingError = 'AP2 mandate is not a readable SD-JWT';
+      reading.mandates.push(...(await readAp2Mandates(token, options)));
+    } catch (error) {
+      // With issuers listed, a chain that fails its checks is a refusal with the reason.
+      if (error instanceof MandateVerificationError && (options.issuers?.length ?? 0) > 0) {
+        reading.mandateError = `The AP2 mandate does not verify: ${error.message}`;
+      } else {
+        reading.bindingError = 'AP2 mandate is not a readable SD-JWT';
+      }
     }
   }
 }
@@ -91,7 +98,12 @@ export function readBuyer(body: unknown): Buyer | undefined {
 }
 
 /** Run every protocol adapter over a request and merge what they find. */
-export async function readProtocols(request: Request, body: unknown, agent: AgentIdentity): Promise<ProtocolReading> {
+export async function readProtocols(
+  request: Request,
+  body: unknown,
+  agent: AgentIdentity,
+  mandates: ReadMandatesOptions = {},
+): Promise<ProtocolReading> {
   const reading: ProtocolReading = { protocol: 'direct', mandates: [] };
 
   const acp = readAcpRequest(request, body);
@@ -107,7 +119,7 @@ export async function readProtocols(request: Request, body: unknown, agent: Agen
 
   if (isObj(body)) {
     readVisaTapObjects(body, agent, reading);
-    await readUcpAp2(body, reading);
+    await readUcpAp2(body, reading, mandates);
   }
   return reading;
 }

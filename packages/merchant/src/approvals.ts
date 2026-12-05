@@ -1,3 +1,4 @@
+import { approvalGuidance } from './guidance.ts';
 import type { Decision } from './model.ts';
 
 /**
@@ -38,7 +39,12 @@ export function approvalStatusAt(approval: Approval, nowMs: number): ApprovalSta
  * - approved → 200. Charge first, then answer with your own response instead.
  */
 export function approvalResponse(approval: Approval): Response {
-  const base = { approval_id: approval.id, attempt_id: approval.attemptId, expires_at: approval.expiresAt };
+  const base = {
+    approval_id: approval.id,
+    attempt_id: approval.attemptId,
+    expires_at: approval.expiresAt,
+    guidance: approvalGuidance(approval),
+  };
   switch (approval.status) {
     case 'pending':
       return Response.json({ status: 'needs_approval', ...base }, { status: 202 });
