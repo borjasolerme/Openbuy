@@ -368,8 +368,11 @@ const styles = stylex.create({
     backgroundColor: colors.fill,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: colors.border,
+    // Focus: a solid emphasis border (black, white in dark mode) instead of the browser's ring.
+    borderColor: { default: colors.border, ':hover': colors.borderStrong, ':focus': colors.emphasis },
     borderRadius: radii.md,
+    boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.emphasis}` },
+    outlineStyle: 'none',
   },
   grid: {
     display: 'grid',
