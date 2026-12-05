@@ -61,7 +61,9 @@ export function StoreDashboard() {
     };
   }, [store]);
 
-  const stats = useMemo(() => summarize(attempts ?? []), [attempts]);
+  // Only after data loads on the client: summarize() reads the clock, which
+  // Cache Components forbids during prerender.
+  const stats = useMemo(() => (attempts ? summarize(attempts) : null), [attempts]);
 
   if (!store) return null;
 
@@ -98,11 +100,11 @@ export function StoreDashboard() {
       </Card>
 
       <div {...stylex.props(styles.stats)}>
-        <Stat label="Attempts" value={String(stats.total)} />
-        <Stat label="Paid" value={formatEur(stats.paidVolume)} detail={`${stats.counts.paid} orders`} />
-        <Stat label="Waiting for OK" value={String(stats.counts.needs_approval)} />
-        <Stat label="Blocked or rejected" value={String(stats.counts.blocked + stats.counts.rejected)} />
-        <Stat label="Countries" value={String(stats.countries)} detail={stats.topCountry ?? undefined} />
+        <Stat label="Attempts" value={stats ? String(stats.total) : '–'} />
+        <Stat label="Paid" value={stats ? formatEur(stats.paidVolume) : '–'} detail={stats ? `${stats.counts.paid} orders` : undefined} />
+        <Stat label="Waiting for OK" value={stats ? String(stats.counts.needs_approval) : '–'} />
+        <Stat label="Blocked or rejected" value={stats ? String(stats.counts.blocked + stats.counts.rejected) : '–'} />
+        <Stat label="Countries" value={stats ? String(stats.countries) : '–'} detail={stats?.topCountry ?? undefined} />
       </div>
 
       <Card>
