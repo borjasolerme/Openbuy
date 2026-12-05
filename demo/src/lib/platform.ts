@@ -1,12 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { AccountEvent, PolicyInput, ReviewMode } from '@openbuy/merchant';
+import { DATA_DIR } from './data-dir';
 
 /**
  * The Openbuy platform's data: accounts, their guardrails, and the events
  * their stores report through the SDK.
  *
- * DEMO STORAGE: one JSON file (demo/.data/platform.json), read once and
+ * DEMO STORAGE: one JSON file (demo/.data/platform.json, or the temp folder on Vercel), read once and
  * rewritten on every change. Fine for one server process; a real deployment
  * needs a database.
  */
@@ -51,7 +52,7 @@ interface Data {
 export const DEMO_ACCOUNT_ID = 'acct_demo';
 const DEMO_EMAIL = 'demo@openbuy.dev';
 const MAX_EVENTS = 500;
-const FILE = join(process.cwd(), '.data', 'platform.json');
+const FILE = join(DATA_DIR, 'platform.json');
 
 const globalForPlatform = globalThis as typeof globalThis & { openbuyPlatform?: Data };
 

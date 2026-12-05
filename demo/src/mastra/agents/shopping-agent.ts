@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { Agent } from '@mastra/core/agent';
 import { LibSQLStore } from '@mastra/libsql';
 import { Memory } from '@mastra/memory';
+import { DATA_DIR } from '@/lib/data-dir';
 import { buy, checkApproval, getWallet, listProducts, listStores, setBudget } from '../tools/shopping';
 
 /** The model, in Mastra's model-router format (OpenRouter reads OPENROUTER_API_KEY). */
@@ -46,7 +47,7 @@ How you work:
     storage: new LibSQLStore({
       id: 'shopping-agent-memory',
       // Absolute path: a relative LibSQL URL resolves against the working directory.
-      url: `file:${join(process.cwd(), '.data', 'agent-memory.db')}`,
+      url: `file:${join(DATA_DIR, 'agent-memory.db')}`,
     }),
     options: { lastMessages: 40 },
   }),
