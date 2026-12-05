@@ -1,0 +1,431 @@
+import { type Approval, approvalStatusAt } from './approvals.ts';
+import type {
+  AgentIdentity,
+  CheckResult,
+  CheckoutIntent,
+  Decision,
+  Mandate,
+  RejectCode,
+  RejectDecision,
+  RiskAssessment,
+  Stage,
+} from './model.ts';
+import { type AgentLimits, decideCheckout, definePolicy, type Policy, type PolicyInput } from './policy.ts';
+import { readProtocols } from './protocols/index.ts';
+import {
+  buildDisputeEvidence,
+  canonicalJson,
+  type DisputeEvidence,
+  issueReceipt,
+  publicJwkOf,
+  type ReceiptDetails,
+  type SignedReceipt,
+} from './receipt.ts';
+import { KeyDirectory } from './signatures/directory.ts';
+import { base64url } from './signatures/keys.ts';
+import { DEFAULT_SIGNATURE_PROFILES, type SignatureProfile } from './signatures/profiles.ts';
+import { type TrustedAgent, verifyAgentSignature } from './signatures/verify.ts';
+import { createMemoryStore, type OpenbuyStore } from './store.ts';
+
+/** How long the decision for an `Idempotency-Key` is remembered. */
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** What the risk hook (check 5) is given. */
+export interface RiskContext {
+  agent: AgentIdentity;
+  intent: CheckoutIntent;
+  mandates: readonly Mandate[];
+}
+
+export interface OpenbuyOptions {
+  /** The store's name, written on decisions and receipts and matched against mandates. */
+  merchant: string;
+  /** Other names a mandate may use for this store (domain, merchant id). */
+  merchantAliases?: readonly string[];
+  /** Agents whose signatures are accepted. Signed requests from anyone else are rejected. */
+  trustedAgents?: readonly TrustedAgent[];
+  /**
+   * Your rules: how much to accept and when to ask the person. Pass settings
+   * or the result of `definePolicy`. Default `DEFAULT_POLICY`.
+   */
+  policy?: PolicyInput | Policy;
+  /** Currency of amounts when `evaluate` isn't told. Default "EUR". */
+  currency?: string;
+  /** Extra or overridden signature tags, merged over `DEFAULT_SIGNATURE_PROFILES`. */
+  signatureProfiles?: Readonly<Record<string, SignatureProfile>>;
+  /** Tolerated clock difference with agents, in seconds. Default 10. */
+  clockSkewSeconds?: number;
+  /** Cache key directories for this long. Default 1 hour. */
+  directoryCacheMs?: number;
+  /** Allow `http://` key directories. Only for local development. */
+  allowInsecureDirectories?: boolean;
+  /**
+   * Check 5: called for checkouts that need the person's approval. Advisory
+   * only: the result is recorded on the decision and can never allow or block.
+   */
+  risk?: (context: RiskContext) => RiskAssessment | Promise<RiskAssessment>;
+  /** Ed25519 private JWK for signing receipts. Required by `issueReceipt`. */
+  receiptSigningKey?: JsonWebKey;
+  /**
+   * Secret mixed into IP hashes, so they can't be reversed by guessing
+   * addresses. Set it to keep hashes comparable across restarts and servers.
+   * Default: a random value per process.
+   */
+  ipHashSalt?: string;
+  /** Where limits, nonces, approvals and the attempt log live. Default: in memory. */
+  store?: OpenbuyStore;
+  /** Called with every new decision, e.g. to log it. Errors thrown here are ignored. */
+  onDecision?: (decision: Decision) => void;
+  /** Injectable for tests. */
+  fetch?: typeof fetch;
+  now?: () => number;
+}
+
+export interface EvaluateOptions {
+  /** Default: from the path (`…/checkout` → checkout, `…/cart` → cart, otherwise browse). */
+  stage?: Stage;
+  /**
+   * Price in minor units. Required at the checkout stage. Always pass the
+   * store's own price: never an amount taken from the agent's request.
+   */
+  amount?: number;
+  currency?: string;
+  /** Parsed JSON body, if the store already read it. Otherwise the SDK reads a clone of the request. */
+  body?: unknown;
+  /** Mandates the store obtained itself (e.g. `mandateFromStripeSpt`). */
+  mandates?: readonly Mandate[];
+  /** The client's IP. Kept only as a salted hash, which also rate-limits the client unless `clientKey` is set. */
+  ip?: string;
+  /** Who to rate-limit, if not the IP. Default: one shared bucket. */
+  clientKey?: string;
+  abortSignal?: AbortSignal;
+}
+
+export interface Openbuy {
+  /** The validated policy this client applies. */
+  readonly policy: Policy;
+  /**
+   * Run the 5 checks on a request. Never throws for anything an agent sends:
+   * bad signatures, limits and mandates come back as a `reject` decision.
+   *
+   * @throws {TypeError} for programming errors, such as a missing amount at checkout.
+   */
+  evaluate(request: Request, options?: EvaluateOptions): Promise<Decision>;
+  /** Check 2 alone: who signed this request? */
+  identify(request: Request, options?: { abortSignal?: AbortSignal }): Promise<AgentIdentity>;
+  /**
+   * Start asking the person about a `needs_approval` decision. The approval
+   * expires after `policy.approvalTimeoutMs`.
+   */
+  requestApproval(decision: Decision): Promise<Approval>;
+  /** Read an approval, with its status as of now (`expired` once the deadline passed). */
+  getApproval(id: string): Promise<Approval | undefined>;
+  /**
+   * Record the person's answer. Answering an approval that is no longer
+   * pending changes nothing and returns it as it is.
+   */
+  resolveApproval(id: string, answer: 'approved' | 'declined', options?: { method?: string }): Promise<Approval>;
+  /** Approvals, most recent first, with their status as of now. */
+  listApprovals(limit?: number): Promise<Approval[]>;
+  /** Count a completed payment against the agent's daily and monthly limits. Call it once the payment succeeds. */
+  recordSpend(decision: Decision): Promise<void>;
+  /** Sign a receipt for a completed payment (needs `receiptSigningKey`). */
+  issueReceipt(decision: Decision, details: ReceiptDetails): Promise<SignedReceipt>;
+  /** The public key that verifies this store's receipts (needs `receiptSigningKey`). */
+  receiptPublicKey(): JsonWebKey;
+  /** A receipt plus what a reviewer needs to check it, as one JSON document for a dispute. */
+  disputeEvidence(receipt: SignedReceipt): DisputeEvidence;
+  /** The log of every attempt, most recent first. */
+  listDecisions(limit?: number): Promise<Decision[]>;
+}
+
+/** Stage from the request path (check 3). */
+export function detectStage(url: string): Stage {
+  const { pathname } = new URL(url);
+  if (/\/checkout(_sessions)?(\/|$)/.test(pathname)) return 'checkout';
+  if (/\/cart(\/|$)/.test(pathname)) return 'cart';
+  return 'browse';
+}
+
+/** JSON error response for a rejected decision (401, 403, 422 or 429). */
+export function rejectResponse(decision: RejectDecision): Response {
+  return Response.json(
+    { error: { code: decision.code, message: decision.reason }, attempt_id: decision.attemptId },
+    { status: decision.status },
+  );
+}
+
+async function readJsonBody(request: Request): Promise<unknown> {
+  if (request.bodyUsed || !request.headers.get('content-type')?.includes('json')) return undefined;
+  try {
+    return await request.clone().json();
+  } catch {
+    return undefined;
+  }
+}
+
+const sha256 = async (text: string) => base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+
+/**
+ * Create the SDK client. One instance per store, reused across requests.
+ *
+ * @throws {TypeError | RangeError} when `merchant` is missing or the policy is not usable.
+ */
+export function createOpenbuy(options: OpenbuyOptions): Openbuy {
+  if (!options.merchant) throw new TypeError('createOpenbuy: `merchant` is required');
+  // Always validated here, whether it is raw settings or already the result of definePolicy.
+  const policy = definePolicy(options.policy);
+  const defaultCurrency = (options.currency ?? 'EUR').toUpperCase();
+  const profiles = { ...DEFAULT_SIGNATURE_PROFILES, ...options.signatureProfiles };
+  const store = options.store ?? createMemoryStore();
+  const now = options.now ?? Date.now;
+  const merchantNames = [options.merchant, ...(options.merchantAliases ?? [])];
+  const ipHashSalt = options.ipHashSalt ?? crypto.randomUUID();
+  const directory = new KeyDirectory({
+    now,
+    ...(options.directoryCacheMs === undefined ? {} : { cacheMs: options.directoryCacheMs }),
+    ...(options.allowInsecureDirectories === undefined ? {} : { allowInsecure: options.allowInsecureDirectories }),
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+
+  const identify = (request: Request, abortSignal?: AbortSignal) =>
+    verifyAgentSignature(request, {
+      trustedAgents: options.trustedAgents ?? [],
+      profiles,
+      directory,
+      clockSkewSeconds: options.clockSkewSeconds ?? 10,
+      now,
+      seenNonce: (key, ttlSeconds) => store.seenNonce(key, now(), ttlSeconds),
+      ...(abortSignal === undefined ? {} : { abortSignal }),
+    });
+
+  /** Spend is tracked per verified agent; unknown agents are tracked per client. */
+  const spendKey = (agent: AgentIdentity, clientKey: string) =>
+    agent.status === 'verified' ? `agent:${agent.origin ?? agent.name}` : `unknown:${clientKey}`;
+  const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
+  const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const baseLimits = (agent: AgentIdentity): AgentLimits =>
+    agent.status === 'verified' || policy.unknown === 'block' ? policy.verified : policy.unknown;
+
+  async function evaluate(request: Request, evaluateOptions: EvaluateOptions = {}): Promise<Decision> {
+    const nowMs = now();
+    const stage = evaluateOptions.stage ?? detectStage(request.url);
+    const amount = evaluateOptions.amount;
+    if (stage === 'checkout' && (amount === undefined || !Number.isSafeInteger(amount) || amount < 0)) {
+      throw new TypeError('evaluate: `amount` (integer, minor units) is required at the checkout stage');
+    }
+    const currency = (evaluateOptions.currency ?? defaultCurrency).toUpperCase();
+    const ipHash = evaluateOptions.ip === undefined ? undefined : await sha256(`${ipHashSalt}|${evaluateOptions.ip}`);
+    const clientKey = evaluateOptions.clientKey ?? ipHash ?? 'anonymous';
+
+    const checks: CheckResult[] = [];
+    let agent: AgentIdentity = { status: 'unknown' };
+    let limits = baseLimits(agent);
+    let mandates: Mandate[] = [];
+    const intent: CheckoutIntent = { stage, currency, protocol: 'direct', ...(amount === undefined ? {} : { amount }) };
+    let extras: Pick<Decision, 'payment' | 'risk'> = {};
+    let idempotency: { key: string; fingerprint: string } | undefined;
+
+    const finish = async (outcome: Pick<Decision, 'outcome'> & Record<string, unknown>): Promise<Decision> => {
+      const decision = {
+        attemptId: crypto.randomUUID(),
+        at: new Date(nowMs).toISOString(),
+        agent,
+        intent,
+        policyVersion: policy.version,
+        limits,
+        mandates,
+        checks,
+        client: clientKey,
+        ...(ipHash === undefined ? {} : { ipHash }),
+        ...extras,
+        ...outcome,
+      } as Decision;
+      await store.saveDecision(decision);
+      if (idempotency) {
+        await store.saveIdempotent(idempotency.key, { fingerprint: idempotency.fingerprint, decision }, nowMs + IDEMPOTENCY_TTL_MS);
+      }
+      try {
+        options.onDecision?.(decision);
+      } catch {
+        // A logging hook must never break a checkout.
+      }
+      return decision;
+    };
+    const reject = (
+      check: CheckResult['check'],
+      status: RejectDecision['status'],
+      code: RejectCode,
+      reason: string,
+    ) => {
+      checks.push({ check, passed: false, detail: reason });
+      return finish({ outcome: 'reject', status, code, reason });
+    };
+
+    // 1. Rate limit (checkout attempts only: browsing a catalogue is not throttled here).
+    const { rateLimit } = policy;
+    if (stage === 'checkout') {
+      if ((await store.blockedUntil(clientKey)) > nowMs) {
+        return reject('rate_limit', 429, 'rate_limited', 'Too many attempts. Blocked for now.');
+      }
+      const count = await store.countAttempt(clientKey, nowMs, rateLimit.windowMs);
+      if (count > rateLimit.max) {
+        await store.block(clientKey, nowMs + rateLimit.blockMs);
+        return reject(
+          'rate_limit',
+          429,
+          'rate_limited',
+          `More than ${rateLimit.max} attempts in ${rateLimit.windowMs / 1000} s`,
+        );
+      }
+      checks.push({ check: 'rate_limit', passed: true, detail: `${count} of ${rateLimit.max} attempts in the window` });
+    } else {
+      checks.push({ check: 'rate_limit', passed: true, detail: `Not applied at the ${stage} stage` });
+    }
+
+    const body = evaluateOptions.body !== undefined ? evaluateOptions.body : await readJsonBody(request);
+
+    // A repeated Idempotency-Key gets the first decision back, before anything is counted twice.
+    const idempotencyKey = request.headers.get('idempotency-key');
+    if (stage === 'checkout' && idempotencyKey) {
+      const key = `${clientKey}|${idempotencyKey}`;
+      const fingerprint = await sha256(
+        canonicalJson([request.method, new URL(request.url).pathname, body ?? null, amount, currency]),
+      );
+      const stored = await store.getIdempotent(key, nowMs);
+      if (stored?.fingerprint === fingerprint) return { ...stored.decision, replayed: true };
+      if (stored) {
+        return reject('idempotency', 422, 'idempotency_conflict', 'This Idempotency-Key was used for a different request');
+      }
+      idempotency = { key, fingerprint };
+    }
+
+    // 2. Who are you?
+    agent = await identify(request, evaluateOptions.abortSignal);
+    limits = baseLimits(agent);
+    if (agent.status === 'invalid') {
+      if (stage !== 'checkout' && policy.badSignatureWhileBrowsing === 'allow') {
+        checks.push({ check: 'identity', passed: false, detail: `${agent.reason}. The catalogue and cart stay open.` });
+        checks.push({ check: 'stage', passed: true, detail: stage });
+        return finish({ outcome: 'allow' });
+      }
+      return reject('identity', 401, agent.code, agent.reason);
+    }
+
+    const reading = await readProtocols(request, body, agent);
+    if (reading.bindingError) return reject('identity', 401, 'body_binding_mismatch', reading.bindingError);
+    intent.protocol = reading.protocol;
+    if (reading.sessionId) intent.sessionId = reading.sessionId;
+    if (idempotencyKey) intent.idempotencyKey = idempotencyKey;
+    if (reading.payment) extras = { ...extras, payment: reading.payment };
+    mandates = [...reading.mandates, ...(evaluateOptions.mandates ?? [])];
+    checks.push({
+      check: 'identity',
+      passed: true,
+      detail:
+        agent.status === 'verified'
+          ? `${agent.name} verified with ${agent.protocol} (tag ${agent.tag})`
+          : 'No signature: unknown agent',
+    });
+
+    // 3. Stage: is this signature tag allowed here?
+    if (agent.status === 'verified' && !profiles[agent.tag]?.stages.includes(stage)) {
+      return reject('stage', 403, 'tag_not_allowed', `A ${agent.tag} signature cannot be used at the ${stage} stage`);
+    }
+    checks.push({ check: 'stage', passed: true, detail: stage });
+    if (stage !== 'checkout' || amount === undefined) return finish({ outcome: 'allow' });
+
+    // 4. Rules: the policy, lowered by any mandate. A pure function of these facts.
+    const key = spendKey(agent, clientKey);
+    const ruling = decideCheckout(policy, {
+      agent: agent.status,
+      ...(agent.status === 'verified' ? { agentName: agent.name } : {}),
+      amount,
+      currency,
+      spentThisMonth: await store.spent(key, monthOf(nowMs)),
+      spentToday: await store.spent(key, dayOf(nowMs)),
+      mandates,
+      merchantNames,
+      nowMs,
+    });
+    if (ruling.limits) limits = ruling.limits;
+    if (ruling.outcome === 'reject') return reject('rules', ruling.status, ruling.code, ruling.reason);
+    if (ruling.outcome === 'allow') {
+      checks.push({ check: 'rules', passed: true, detail: ruling.detail });
+      return finish({ outcome: 'allow' });
+    }
+    checks.push({ check: 'rules', passed: true, detail: `Needs approval: ${ruling.reason}` });
+
+    // 5. Risk: advisory, grey cases only.
+    if (options.risk) {
+      const risk = await options.risk({ agent, intent, mandates });
+      extras = { ...extras, risk };
+      checks.push({ check: 'risk', passed: true, detail: `Score ${risk.score}: ${risk.note}` });
+    }
+    return finish({ outcome: 'needs_approval', reason: ruling.reason });
+  }
+
+  const asOfNow = (approval: Approval): Approval => ({ ...approval, status: approvalStatusAt(approval, now()) });
+  const signingKey = (method: string): JsonWebKey => {
+    if (!options.receiptSigningKey) throw new TypeError(`${method}: set \`receiptSigningKey\` in createOpenbuy`);
+    return options.receiptSigningKey;
+  };
+
+  return {
+    policy,
+    evaluate,
+    identify: (request, identifyOptions) => identify(request, identifyOptions?.abortSignal),
+
+    async requestApproval(decision) {
+      if (decision.outcome !== 'needs_approval') {
+        throw new TypeError('requestApproval: only a `needs_approval` decision can be approved');
+      }
+      const nowMs = now();
+      const approval: Approval = {
+        id: `appr_${crypto.randomUUID()}`,
+        attemptId: decision.attemptId,
+        status: 'pending',
+        createdAt: new Date(nowMs).toISOString(),
+        expiresAt: new Date(nowMs + policy.approvalTimeoutMs).toISOString(),
+        decision,
+      };
+      await store.saveApproval(approval);
+      return approval;
+    },
+    async getApproval(id) {
+      const approval = await store.getApproval(id);
+      return approval && asOfNow(approval);
+    },
+    async resolveApproval(id, answer, resolveOptions = {}) {
+      const stored = await store.getApproval(id);
+      if (!stored) throw new TypeError(`resolveApproval: unknown approval ${id}`);
+      const current = asOfNow(stored);
+      if (current.status !== 'pending') return current; // already answered, or too late
+      const resolved: Approval = {
+        ...stored,
+        status: answer,
+        resolvedAt: new Date(now()).toISOString(),
+        ...(resolveOptions.method === undefined ? {} : { method: resolveOptions.method }),
+      };
+      await store.saveApproval(resolved);
+      return resolved;
+    },
+    listApprovals: async (limit) => (await store.listApprovals(limit)).map(asOfNow),
+
+    async recordSpend(decision) {
+      const { amount } = decision.intent;
+      if (amount === undefined || decision.outcome === 'reject') {
+        throw new TypeError('recordSpend: only allowed or approved checkouts can be recorded');
+      }
+      const key = spendKey(decision.agent, decision.client);
+      const at = Date.parse(decision.at);
+      await store.addSpend(key, monthOf(at), amount);
+      await store.addSpend(key, dayOf(at), amount);
+    },
+    issueReceipt: (decision, details) =>
+      issueReceipt(options.merchant, decision, details, signingKey('issueReceipt'), now),
+    receiptPublicKey: () => publicJwkOf(signingKey('receiptPublicKey')),
+    disputeEvidence: (receipt) => buildDisputeEvidence(receipt, signingKey('disputeEvidence')),
+    listDecisions: (limit) => store.listDecisions(limit),
+  };
+}

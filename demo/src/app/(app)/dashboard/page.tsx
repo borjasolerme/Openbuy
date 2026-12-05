@@ -1,4 +1,5 @@
 import { Badge, Card, Stack, Text } from '@/components/ui';
+import { AttemptLog } from '@/components/demo/AttemptLog';
 import { DemoPage } from '@/components/demo/DemoPage';
 
 // Dashboard: log of every attempt + 3D globe with arcs.
@@ -12,12 +13,7 @@ export default function DashboardPage() {
         </Stack>
       </Card>
       <Card variant="solid">
-        <Stack gap="sm">
-          <Text weight="medium">Log of every attempt</Text>
-          <Text size="sm" tone="tertiary">
-            Agent · amount · result · reason. No attempts yet.
-          </Text>
-        </Stack>
+        <AttemptLog />
       </Card>
     </DemoPage>
   );

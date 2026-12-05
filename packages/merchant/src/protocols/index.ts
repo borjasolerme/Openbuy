@@ -1,0 +1,90 @@
+import type { AgentIdentity, CheckoutIntent, Mandate, PaymentCredential } from '../model.ts';
+import { readAcpRequest } from './acp.ts';
+import { readAp2Mandates } from './ap2.ts';
+
+type Obj = Record<string, unknown>;
+const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** What the protocol adapters found in one request, in the unified model. */
+export interface ProtocolReading {
+  protocol: CheckoutIntent['protocol'];
+  sessionId?: string;
+  idempotencyKey?: string;
+  payment?: PaymentCredential;
+  mandates: Mandate[];
+  /** Set when an object in the body is not bound to the request's HTTP signature. */
+  bindingError?: string;
+}
+
+/**
+ * Visa Trusted Agent Protocol: besides the HTTP signature, the body can carry
+ * an Agentic Consumer Recognition Object (`agenticConsumer`) and an Agentic
+ * Payment Container (`agenticPaymentContainer`). Each repeats the `nonce` of
+ * the HTTP signature and names its key (`kid`).
+ *
+ * This checks that binding: same nonce and same key as the verified
+ * signature. It does not verify the objects' own signatures, because the
+ * public spec doesn't define how to serialize them for signing.
+ */
+function readVisaTapObjects(body: Obj, agent: AgentIdentity, reading: ProtocolReading): void {
+  for (const field of ['agenticConsumer', 'agenticPaymentContainer'] as const) {
+    const object = body[field];
+    if (!isObj(object)) continue;
+    if (agent.status !== 'verified') {
+      reading.bindingError = `${field} sent without a verified HTTP signature`;
+    } else if (object.nonce !== agent.nonce) {
+      reading.bindingError = `${field}.nonce does not match the HTTP signature`;
+    } else if (object.kid !== undefined && object.kid !== agent.keyId) {
+      reading.bindingError = `${field}.kid does not match the HTTP signature key`;
+    } else if (field === 'agenticPaymentContainer') {
+      reading.payment = { type: 'network_token', ...(agent.network ? { network: agent.network } : {}) };
+    }
+  }
+}
+
+/**
+ * UCP carrying AP2 mandates: the checkout mandate is at `ap2.checkout_mandate`
+ * and the payment mandate is the token of a payment instrument.
+ */
+async function readUcpAp2(body: Obj, reading: ProtocolReading): Promise<void> {
+  const tokens: string[] = [];
+  if (isObj(body.ap2) && typeof body.ap2.checkout_mandate === 'string') tokens.push(body.ap2.checkout_mandate);
+
+  const instruments = isObj(body.payment) && Array.isArray(body.payment.instruments) ? body.payment.instruments : [];
+  for (const instrument of instruments) {
+    const token = isObj(instrument) && isObj(instrument.credential) ? instrument.credential.token : undefined;
+    if (typeof token === 'string' && token.includes('~')) {
+      tokens.push(token);
+      reading.payment = { type: 'ap2_payment_mandate', token };
+    }
+  }
+  if (tokens.length === 0) return;
+
+  reading.protocol = 'ucp';
+  for (const token of tokens) {
+    try {
+      reading.mandates.push(...(await readAp2Mandates(token)));
+    } catch {
+      reading.bindingError = 'AP2 mandate is not a readable SD-JWT';
+    }
+  }
+}
+
+/** Run every protocol adapter over a request and merge what they find. */
+export async function readProtocols(request: Request, body: unknown, agent: AgentIdentity): Promise<ProtocolReading> {
+  const reading: ProtocolReading = { protocol: 'direct', mandates: [] };
+
+  const acp = readAcpRequest(request, body);
+  if (acp) {
+    reading.protocol = 'acp';
+    if (acp.sessionId) reading.sessionId = acp.sessionId;
+    if (acp.idempotencyKey) reading.idempotencyKey = acp.idempotencyKey;
+    if (acp.payment) reading.payment = acp.payment;
+  }
+
+  if (isObj(body)) {
+    readVisaTapObjects(body, agent, reading);
+    await readUcpAp2(body, reading);
+  }
+  return reading;
+}

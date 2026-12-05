@@ -12,6 +12,8 @@ const APP_NAV: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard' },
   { href: '/store', label: 'Demo store' },
   { href: '/bank', label: 'Bank' },
+  { href: '/rules', label: 'Rules' },
+  { href: '/sdk', label: 'SDK' },
   { href: '/design-system', label: 'Design system' },
 ];
 
