@@ -289,21 +289,6 @@ the checkout is done. One request can carry several.
 Signatures can use Ed25519, ECDSA P-256 and P-384, or RSA keys. What the SDK does not cover yet
 is in its [known gaps](packages/merchant/README.md#known-gaps).
 
-## Status
-
-| Part | State |
-| ---- | ----- |
-| SDK: the five checks, approvals, guidance, confirmation, signed receipts | Done, tested |
-| SDK: guardrails from the dashboard, changed without a deploy | Done, tested |
-| SDK: Web Bot Auth, Visa TAP, Mastercard (Ed25519) | Done, tested against our own signing agent |
-| SDK: AP2 mandate chains | Done, tested against chains made by AP2's reference SDK |
-| SDK: ECDSA and RSA keys, UCP signatures | Implemented; tests being added |
-| SDK: decision model (Jev) | Done, tested. Measured on 18 hand-written checkouts |
-| SDK with live agent traffic | Not tested yet with a real ChatGPT, Visa or Mastercard request |
-| SDK on npm | Not published |
-| Dashboard, agent, payments (OBP sandbox, Stripe test mode) | Working, for the demo |
-| Accounts and login | Demo only: accounts in a JSON file, client-side login, no database |
-
 ## Repository
 
 | Path | What it is |
