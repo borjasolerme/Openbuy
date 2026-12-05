@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import * as stylex from '@stylexjs/stylex';
-import { Button, Container, Heading, Kicker, Lead, Stack } from '@/components/ui';
+import { Button, Container, Heading, Lead, Stack } from '@/components/ui';
 import { SiteHeader } from '@/components/showcase/SiteHeader';
 import { space } from '@/styles/tokens.stylex';
 
@@ -17,9 +17,8 @@ export default function NotFound() {
       <SiteHeader />
       <Container as="main" xstyle={styles.hero}>
         <Stack gap="xl" align="start">
-          <Kicker label="404">Page not found</Kicker>
           <Heading level={1} size="display">
-            Nothing to buy here.
+            Page not found
           </Heading>
           <Lead highlight="This page doesn't exist or has moved.">
             Check the address, or head back to the homepage.

@@ -5,22 +5,20 @@ import { media, space } from '@/styles/tokens.stylex';
 
 type SectionProps = {
   id: string;
-  eyebrow: string;
   title: string;
   description?: ReactNode;
   children: ReactNode;
 };
 
 /**
- * Grok section pattern: rule with a tick, small grey label, large heading on
- * the left and supporting copy on the right (stacked on phones).
+ * Grok section pattern: rule with a tick, large heading on the left and
+ * supporting copy on the right (stacked on phones).
  */
-export function Section({ id, eyebrow, title, description, children }: SectionProps) {
+export function Section({ id, title, description, children }: SectionProps) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} {...stylex.props(styles.section)}>
       <Container>
         <Rule xstyle={styles.rule} />
-        <Eyebrow xstyle={styles.eyebrow}>{eyebrow}</Eyebrow>
         <header {...stylex.props(styles.header)}>
           <Heading level={2} size="xxl" id={`${id}-title`} xstyle={styles.title}>
             {title}
@@ -54,9 +52,6 @@ const styles = stylex.create({
   },
   rule: {
     marginBottom: space.lg,
-  },
-  eyebrow: {
-    marginBottom: space.md,
   },
   header: {
     display: 'grid',

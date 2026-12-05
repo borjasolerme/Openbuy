@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import type { AgentLimitsInput, PolicyInput } from '@openbuy/merchant';
-import { Button, Card, Field, Stack, Text } from '@/components/ui';
+import { Button, Card, Checkbox, Field, Stack, Text } from '@/components/ui';
 import { useAccount } from './AccountContext';
 import type { PolicyView } from '@/lib/policy-preview';
 import { colors, fontSizes, radii, space } from '@/styles/tokens.stylex';
@@ -44,10 +44,7 @@ function Amount({
   return (
     <div {...stylex.props(styles.row)}>
       {optional ? (
-        <label {...stylex.props(styles.check)}>
-          <input type="checkbox" checked={on} onChange={(event) => onChange(event.target.checked ? (fallback ?? 0) : null)} />
-          {label}
-        </label>
+        <Checkbox label={label} checked={on} onChange={(event) => onChange(event.target.checked ? (fallback ?? 0) : null)} />
       ) : (
         <Text as="span" size="sm">
           {label}
@@ -78,10 +75,7 @@ function Amount({
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label {...stylex.props(styles.check)}>
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      {label}
-    </label>
+    <Checkbox label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />
   );
 }
 
@@ -189,7 +183,7 @@ export function GuardrailsEditor() {
     setDraft(body.policy);
     setSaved(JSON.stringify(body.policy));
     setError(null);
-    setStatus('Saved to your account. Every store using your API key picks it up at its next refresh: within a minute, or 2 seconds for the demo store.');
+    setStatus('Saved to your account. Every store using your API key picks it up at its next refresh, within a minute (2 seconds for the demo store).');
   }
 
   return (
@@ -310,13 +304,6 @@ const styles = stylex.create({
     gap: space.md,
     minHeight: '36px',
   },
-  check: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: space.xs,
-    fontSize: fontSizes.sm,
-    cursor: 'pointer',
-  },
   money: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -334,8 +321,11 @@ const styles = stylex.create({
     backgroundColor: colors.fill,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: colors.border,
+    // Focus: a solid emphasis border (black, white in dark mode) instead of the browser's ring.
+    borderColor: { default: colors.border, ':hover': colors.borderStrong, ':focus': colors.emphasis },
     borderRadius: radii.md,
+    boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.emphasis}` },
+    outlineStyle: 'none',
   },
   grid: {
     display: 'grid',

@@ -33,7 +33,7 @@ export function StoreDashboard() {
               {store.name}
             </Heading>
             <Text size="sm" tone="secondary">
-              Agents buying from {store.city}, worldwide · last 24 h
+              {store.city} store, last 24 hours
             </Text>
           </Stack>
           <Stack direction="row" gap="xs" align="center" wrap>
@@ -57,7 +57,7 @@ export function StoreDashboard() {
 
       <div {...stylex.props(styles.stats)}>
         <Stat label="Attempts" value={stats ? String(stats.total) : '–'} />
-        <Stat label="Paid" value={stats ? formatEur(stats.paidVolume) : '–'} detail={stats ? `${stats.counts.paid} orders` : undefined} />
+        <Stat label="Paid" value={stats ? formatTotal(stats.paidVolume) : '–'} detail={stats ? `${stats.counts.paid} orders` : undefined} />
         <Stat label="Blocked or rejected" value={stats ? String(stats.counts.blocked + stats.counts.rejected) : '–'} />
         <Stat label="Countries" value={stats ? String(stats.countries) : '–'} detail={stats?.topCountry ?? undefined} />
       </div>
@@ -70,7 +70,7 @@ export function StoreDashboard() {
             </Heading>
             {/* A plain hash link: the tabs follow the URL hash. */}
             <a href="#activity" {...stylex.props(styles.seeAll)}>
-              See all in Activity →
+              See all in Activity
             </a>
           </Stack>
           {attempts === null ? (
@@ -92,7 +92,7 @@ export function StoreDashboard() {
 
 function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <Card variant="panel" padding="md">
+    <Card variant="panel" padding="none" xstyle={styles.stat}>
       <Stack gap="xxs">
         <Text as="span" size="xs" tone="secondary">
           {label}
@@ -109,6 +109,12 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
     </Card>
   );
 }
+
+/** Big totals without cents, so the figure fits its card ("€25,920", not "€25,920.00"). */
+const formatTotal = (cents: number) =>
+  cents >= 100_000
+    ? new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(cents / 100)
+    : formatEur(cents);
 
 function summarize(list: (Attempt & { amount: number })[]) {
   const since = Date.now() - DAY_MS;
@@ -167,14 +173,22 @@ const styles = stylex.create({
     height: '3px',
     borderRadius: radii.full,
   },
+  // As many columns as fit at 140px or more: two on phones, five on wide screens.
   stats: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))',
     gap: space.sm,
   },
+  stat: {
+    padding: { default: space.md, [media.sm]: space.lg },
+    minWidth: 0,
+  },
+  // Scales with the screen and never wraps.
   statValue: {
-    fontSize: fontSizes.xxl,
+    fontSize: 'clamp(1.25rem, 1rem + 0.8vw, 1.5rem)',
     lineHeight: 1.2,
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
   },
   seeAll: {
     fontSize: fontSizes.sm,

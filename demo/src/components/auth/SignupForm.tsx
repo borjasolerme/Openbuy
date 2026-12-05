@@ -15,7 +15,6 @@ export function SignupForm() {
   return (
     <AuthCard
       title="Create your account"
-      subtitle="It takes less than a minute."
       fields={[
         { label: 'Name', name: 'name', autoComplete: 'name', autoFocus: true },
         { label: 'Email', name: 'email', type: 'email', autoComplete: 'email' },

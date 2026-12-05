@@ -65,23 +65,28 @@ export function Settings() {
   }
 
   return (
+    // Two independent columns, so a tall card doesn't leave a hole beside it.
     <div {...stylex.props(styles.grid)}>
-      <StoreCard />
-      <ConnectionCard connection={info.connection} now={now} />
-      <ReviewCard review={info.review} onSaved={setInfo} />
-      <KeyCard />
-      <Card>
-        <Stack gap="md">
-          <CardTitle title="Account" />
-          <dl {...stylex.props(styles.rows)}>
-            <Row label="Account ID">
-              <Code>{info.id}</Code>
-            </Row>
-            <Row label="Email">{info.email}</Row>
-            <Row label="Created">{new Date(info.createdAt).toLocaleDateString()}</Row>
-          </dl>
-        </Stack>
-      </Card>
+      <div {...stylex.props(styles.column)}>
+        <StoreCard />
+        <ReviewCard review={info.review} onSaved={setInfo} />
+        <Card>
+          <Stack gap="md">
+            <CardTitle title="Account" />
+            <dl {...stylex.props(styles.rows)}>
+              <Row label="Account ID">
+                <Code>{info.id}</Code>
+              </Row>
+              <Row label="Email">{info.email}</Row>
+              <Row label="Created">{new Date(info.createdAt).toLocaleDateString()}</Row>
+            </dl>
+          </Stack>
+        </Card>
+      </div>
+      <div {...stylex.props(styles.column)}>
+        <ConnectionCard connection={info.connection} now={now} />
+        <KeyCard />
+      </div>
     </div>
   );
 }
@@ -110,14 +115,14 @@ function StoreCard() {
         }}
         {...stylex.props(styles.form)}
       >
-        <CardTitle title="Store" hint="Read by the SDK with your guardrails: no deploy needed." />
+        <CardTitle title="Store" hint="The SDK reads it with your guardrails, so you don’t need to deploy." />
         <Field
           label="Store name"
           name="storeName"
           value={storeName}
           maxLength={60}
           placeholder={MERCHANT}
-          hint="Shown in the person’s approval request and on receipts. Empty: the name in your code."
+          hint="Shown in the person’s approval request and on receipts. Left empty, the name in your code is used."
           onChange={(event) => setStoreName(event.target.value)}
         />
         <div {...stylex.props(styles.field)}>
@@ -280,7 +285,7 @@ function ConnectionCard({ connection, now }: { connection: ConnectionStatus; now
     <Card>
       <Stack gap="md">
         <Stack direction="row" justify="between" align="start" gap="sm">
-          <CardTitle title="SDK connection" hint="Whether a store using your key is talking to Openbuy." />
+          <CardTitle title="SDK connection" />
           <Badge tone={connected ? 'success' : 'neutral'} dot>
             {connected ? 'Connected' : lastSeen ? 'Not seen recently' : 'Not connected yet'}
           </Badge>
@@ -327,6 +332,12 @@ const styles = stylex.create({
     gridTemplateColumns: { default: '1fr', [media.lg]: '1fr 1fr' },
     gap: space.lg,
     alignItems: 'start',
+  },
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.lg,
+    minWidth: 0,
   },
   form: {
     display: 'flex',
