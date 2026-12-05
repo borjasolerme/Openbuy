@@ -1,6 +1,7 @@
 import { connection, type NextRequest } from 'next/server';
 import { STREAM_EVENT } from '@/lib/attempts';
 import { subscribe } from '@/lib/attempts.server';
+import { loadAttempts } from '@/lib/globe-events';
 
 const HEARTBEAT_MS = 15_000;
 
@@ -9,6 +10,7 @@ const HEARTBEAT_MS = 15_000;
 export async function GET(request: NextRequest, { params }: { params: Promise<{ storeId: string }> }) {
   await connection();
   const { storeId } = await params;
+  loadAttempts(storeId); // after a restart: refill from what the SDK reported
   const encoder = new TextEncoder();
   let cleanup = () => {};
 

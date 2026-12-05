@@ -1,37 +1,44 @@
-import type { DecisionEvent } from '@openbuy/merchant';
-import type { Outcome } from './attempts';
-import { recordAttempt } from './attempts.server';
-import type { Account } from './platform';
+import type { ApprovalEvent, DecisionEvent } from '@openbuy/merchant';
+import { claimLoad, recordAttempt, updateAttempt } from './attempts.server';
+import { paymentFromDecision } from './payment-details';
+import { type Account, listAccounts, listEvents } from './platform';
 import { DEMO_STORE, storeIdForEmail } from './stores';
 
-/** The globe's outcome for a decision: 403 is a limit (blocked); 401, 422 and 429 are refusals. */
-function outcomeOf(event: DecisionEvent): Outcome {
-  if (event.outcome === 'allow') return 'paid';
-  if (event.outcome === 'needs_approval') return 'needs_approval';
-  return event.status === 403 ? 'blocked' : 'rejected';
+/**
+ * Put a decision reported by an account's SDK in that account's attempt log,
+ * which the Globe and Activity tabs share. Every stage is logged; only
+ * checkouts are drawn on the globe and counted in the totals (isCheckout).
+ */
+export function recordOnGlobe(account: Account, event: DecisionEvent): void {
+  const payment = paymentFromDecision(event, account.id);
+  recordAttempt({
+    ...payment,
+    storeId: storeIdForEmail(account.email),
+    // Without a location, the request is drawn as coming from the store's own city.
+    from: payment.from ?? { city: 'Unknown location', country: DEMO_STORE.country, lat: DEMO_STORE.lat, lon: DEMO_STORE.lon },
+  });
+}
+
+/** The person answered (or didn't): update that attempt on the globe. */
+export function recordApprovalOnGlobe(account: Account, event: ApprovalEvent): void {
+  updateAttempt(storeIdForEmail(account.email), (attempt) => attempt.attemptId === event.attemptId, { approval: event.status });
 }
 
 /**
- * Put a checkout decision reported by an account's SDK on that account's
- * globe. Browsing and cart requests are not purchases, so they are left out.
+ * The attempt log is kept in memory, so it is empty after a restart. Before a
+ * store's log is first read, or first written to, refill it from the events
+ * its account's SDK reported, which the platform keeps on disk. Oldest first,
+ * so each answer from the person lands on its attempt.
  */
-export function recordOnGlobe(account: Account, event: DecisionEvent): void {
-  if (event.stage !== 'checkout' || event.amount === undefined) return;
-  const outcome = outcomeOf(event);
-  recordAttempt({
-    storeId: storeIdForEmail(account.email),
-    at: Date.parse(event.at) || Date.now(),
-    agent: event.agent,
-    agentOrigin: event.agentOrigin ?? null,
-    verified: event.agentStatus === 'verified',
-    productName: event.description ?? 'Checkout',
-    amount: event.amount,
-    outcome,
-    status: event.status ?? (outcome === 'paid' ? 200 : 202),
-    reason: event.reason ?? 'Within the guardrails',
-    // Without a location, the request is drawn as coming from the store's own city.
-    from: event.location
-      ? { city: event.location.city ?? event.location.country, country: event.location.country, lat: event.location.lat, lon: event.location.lon }
-      : { city: 'Unknown location', country: DEMO_STORE.country, lat: DEMO_STORE.lat, lon: DEMO_STORE.lon },
-  });
+export function loadAttempts(storeId: string): void {
+  if (!claimLoad(storeId)) return;
+  const account = listAccounts().find((a) => storeIdForEmail(a.email) === storeId);
+  if (!account) return;
+  for (const event of [...listEvents(account.id, 500)].reverse()) {
+    if (event.type === 'decision') recordOnGlobe(account, event);
+    else recordApprovalOnGlobe(account, event);
+  }
 }
+
+/** The same, for an account that is about to report an event: call it before the event is stored. */
+export const loadAttemptsOf = (account: Account) => loadAttempts(storeIdForEmail(account.email));

@@ -8,7 +8,7 @@ import { colors, fontSizes, radii, space } from '@/styles/tokens.stylex';
 
 type AuthCardProps = {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   fields: (FieldProps & { name: string })[];
   submitLabel: string;
   /** Receives the form values. Throw an Error to show its message. */
@@ -43,9 +43,11 @@ export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, foote
         <Heading level={1} size="lg">
           {title}
         </Heading>
-        <Text size="sm" tone="secondary">
-          {subtitle}
-        </Text>
+        {subtitle ? (
+          <Text size="sm" tone="secondary">
+            {subtitle}
+          </Text>
+        ) : null}
       </header>
 
       {before}

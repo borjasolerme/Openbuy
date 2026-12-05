@@ -7,13 +7,14 @@
  *
  * Money is always an integer in minor units (cents).
  */
+import type { ReviewResult } from './review.ts';
 import type { AgentLimits } from './policy.ts';
 
 /** Stage of the purchase (check 3). */
 export type Stage = 'browse' | 'cart' | 'checkout';
 
 /** Protocol that proved who the agent is. */
-export type IdentityProtocol = 'web-bot-auth' | 'visa-tap' | 'mastercard-agent-pay';
+export type IdentityProtocol = 'web-bot-auth' | 'visa-tap' | 'mastercard-agent-pay' | 'ucp';
 
 /** Card network an agent is registered with, when its key came from a network registry. */
 export type Network = 'visa' | 'mastercard';
@@ -39,7 +40,9 @@ export type RejectCode =
   | 'mandate_exceeded'
   | 'mandate_expired'
   | 'mandate_currency_mismatch'
-  | 'mandate_merchant_mismatch';
+  | 'mandate_merchant_mismatch'
+  | 'mandate_invalid'
+  | 'declined_by_review';
 
 /** Who is the agent? (check 2) */
 export type AgentIdentity =
@@ -51,7 +54,10 @@ export type AgentIdentity =
       origin?: string;
       /** Key id from Signature-Input (JWK thumbprint for Web Bot Auth). */
       keyId: string;
-      /** Signature tag as its profile names it (lowercase), e.g. "web-bot-auth" or "agent-payer-auth". */
+      /**
+       * Signature tag as its profile names it (lowercase), e.g. "web-bot-auth" or "agent-payer-auth".
+       * A UCP signature has no tag: it is recorded as "ucp".
+       */
       tag: string;
       protocol: IdentityProtocol;
       network?: Network;
@@ -94,11 +100,26 @@ export interface Mandate {
   expiresAt?: string;
   /** If set, the merchant must be one of these (name, domain or id). */
   merchants?: string[];
-  /** Whether the mandate's signature was verified. Unverified mandates still only restrict. */
+  /**
+   * Whether the mandate's signatures were verified, back to an issuer the
+   * store lists (`mandateIssuers`). Unverified mandates still only restrict.
+   */
   verified: boolean;
+  /** The listed issuer that signed it, when verified. */
+  issuer?: string;
 }
 
 /** How is the checkout done? */
+/**
+ * Who the purchase is for: the agent's customer. Read from the request body
+ * (ACP's `buyer`, or a plain `buyer: { name, email }`), unless the store passes
+ * its own customer to `evaluate`. What the agent sends is a claim, not verified.
+ */
+export interface Buyer {
+  name?: string;
+  email?: string;
+}
+
 export interface CheckoutIntent {
   stage: Stage;
   /** Amount in minor units. Always supplied by the store, never read from the agent. */
@@ -135,16 +156,9 @@ export interface CheckResult {
    * The 5 checks, plus two that run before them: `protocol` (the request is
    * well-formed for its protocol) and `idempotency` (a repeated Idempotency-Key).
    */
-  check: 'protocol' | 'rate_limit' | 'idempotency' | 'identity' | 'stage' | 'rules' | 'risk';
+  check: 'protocol' | 'rate_limit' | 'idempotency' | 'identity' | 'stage' | 'rules' | 'review';
   passed: boolean;
   detail: string;
-}
-
-/** Advisory output of the risk hook (check 5). It can never allow or block. */
-export interface RiskAssessment {
-  /** 0 (fine) to 1 (very risky). */
-  score: number;
-  note: string;
 }
 
 interface DecisionBase {
@@ -174,8 +188,11 @@ interface DecisionBase {
    */
   replayed?: true;
   payment?: PaymentCredential;
+  /** Who the purchase is for, when the store or the agent said so. */
+  buyer?: Buyer;
   checks: CheckResult[];
-  risk?: RiskAssessment;
+  /** What the decision model answered, when the review (check 5) ran. */
+  review?: ReviewResult;
 }
 
 /**
@@ -183,7 +200,7 @@ interface DecisionBase {
  * - `allow`: browse/cart, or a checkout a verified agent may pay at once
  * - `needs_approval`: the person must approve (grey zone, or an unknown agent)
  * - `reject`: 400 (the request breaks its protocol), 401 (identity), 403
- *   (limits, mandates, wrong tag), 422 (an Idempotency-Key reused for a
+ *   (limits, mandates, wrong tag, refused by the review), 422 (an Idempotency-Key reused for a
  *   different request) or 429 (rate limit)
  */
 export type Decision =

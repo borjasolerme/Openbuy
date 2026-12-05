@@ -5,12 +5,12 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Code,
   Container,
   Eyebrow,
   Field,
   GradientPanel,
-  GradientText,
   Heading,
   Kicker,
   Lead,
@@ -73,14 +73,13 @@ export default function DesignSystemPage() {
   return (
     <>
       <main>
-        {/* Hero: Grok layout on a flat canvas (kicker, left headline, lead on the right) */}
+        {/* Hero: Grok layout on a flat canvas (headline on the left, lead on the right) */}
         <section {...stylex.props(styles.hero)}>
           <Container xstyle={styles.heroInner}>
-            <Kicker label="Openbuy">Design system v0.1</Kicker>
             <div {...stylex.props(styles.heroGrid)}>
               <div {...stylex.props(styles.heroMain)}>
                 <Heading level={1} size="display" xstyle={styles.heroTitle}>
-                  Light and dark. <GradientText>Lit by color.</GradientText>
+                  Openbuy design system
                 </Heading>
                 <Stack direction="row" gap="xs" wrap>
                   <Button href="#components">Browse components</Button>
@@ -89,8 +88,8 @@ export default function DesignSystemPage() {
                   </Button>
                 </Stack>
               </div>
-              <Lead highlight="Grok Bot's interface, light and dark, measured to the pixel," xstyle={styles.heroLead}>
-                lit by grainy ElevenLabs mesh gradients. Every value is a StyleX token.
+              <Lead highlight="Grok Bot's interface in light and dark," xstyle={styles.heroLead}>
+                with ElevenLabs mesh gradients. Every value is a StyleX token.
               </Lead>
             </div>
             <AppWindowDemo />
@@ -100,8 +99,7 @@ export default function DesignSystemPage() {
         {/* Color */}
         <Section
           id="color"
-          eyebrow="Color"
-          title="Warm black, solid hairlines."
+          title="Color"
           description={
             <>
               Measured on grok.com: #131211 canvas, #181716 cards, #201f1d nested panels and a solid
@@ -123,12 +121,11 @@ export default function DesignSystemPage() {
         {/* Mesh & grain */}
         <Section
           id="light"
-          eyebrow="Mesh & grain"
-          title="Painterly color, from the dark."
+          title="Mesh and grain"
           description={
             <>
-              ElevenLabs&apos; signature: soft mesh gradients with film grain, sampled from their orbs and
-              panels. Meshes live in <Code>gradients</Code>, the grain in <Code>effects.grain</Code>.
+              Soft mesh gradients with film grain, sampled from ElevenLabs&apos; orbs and panels. Meshes live in{' '}
+              <Code>gradients</Code>, the grain in <Code>effects.grain</Code>.
             </>
           }
         >
@@ -199,8 +196,7 @@ export default function DesignSystemPage() {
         {/* Typography */}
         <Section
           id="type"
-          eyebrow="Typography"
-          title="Tight, balanced, high contrast."
+          title="Typography"
           description="Geist and Geist Mono. Headlines at weight 525 with -0.01em tracking; buttons at 550 with -0.2px, as on grok.com."
         >
           {TYPE_SCALE.map(({ size, detail }) => (
@@ -232,7 +228,7 @@ export default function DesignSystemPage() {
         </Section>
 
         {/* Shape & space */}
-        <Section id="shape" eyebrow="Shape & space" title="Radii and a 4px grid.">
+        <Section id="shape" title="Shape and space" description="Radii, and spacing on a 4px grid.">
           <Group title="radii">
             <TileGrid min="sm">
               {RADII.map((name) => (
@@ -257,8 +253,7 @@ export default function DesignSystemPage() {
         {/* Components */}
         <Section
           id="components"
-          eyebrow="Components"
-          title="Primitives."
+          title="Components"
           description={
             <>
               Import from <Code>@/components/ui</Code>. Every component accepts an <Code>xstyle</Code> prop
@@ -367,6 +362,14 @@ export default function DesignSystemPage() {
               <Field label="Password" name="demo-password" type="password" defaultValue="short" error="Must be at least 8 characters." />
               <Field label="Workspace" name="demo-workspace" defaultValue="openbuy" disabled />
             </div>
+          </Group>
+          <Group title="Checkbox">
+            <Stack gap="sm" align="start">
+              <Checkbox label="Monthly limit" name="demo-monthly" defaultChecked />
+              <Checkbox label="Daily limit" name="demo-daily" />
+              <Checkbox label="Ask the person for every purchase" name="demo-ask" hint="Every payment waits for their OK." />
+              <Checkbox label="Refuse unsigned agents" name="demo-refuse" defaultChecked disabled />
+            </Stack>
           </Group>
           <Group title="Card variants">
             <div {...stylex.props(styles.cardStage)}>

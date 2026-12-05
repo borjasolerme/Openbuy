@@ -15,25 +15,32 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | `/` | Public | Homepage: one hero, the SDK install line and protocol links |
 | `/login`, `/signup` | Public | Auth forms; the login page shows the demo account |
 | `/dashboard` | Signed in | The product, in four tabs (below) |
+| `/agent` | Signed in | The shopping agent: chat (Mastra), wallet, bank notifications for approvals |
 | `/design-system` | Dev only | Design system showcase. A 404 in a production build |
 | `POST /api/v1/accounts` | Open (demo) | `{ email }` → the account and its API key, created the first time |
 | `GET`, `PUT /api/v1/policy` | API key | The account's guardrails. The SDK reads them; the dashboard saves them |
 | `POST /api/v1/policy/preview` | Open | Checks a draft without saving it, so the editor can show mistakes |
 | `GET`, `POST /api/v1/events` | API key | Decisions and approvals: reported by the SDK, read by the dashboard |
+| `POST /api/v1/review` | API key | `{ signals }` → `{ model, probabilities }`: the decision model for an unclear checkout, asked by the SDK when Settings switch it on |
 | `/api/demo-store/{accountId}/products` | Open | The demo store's catalogue |
 | `/api/demo-store/{accountId}/checkout` | Open | `POST { productId }`: the demo store's checkout, run by the SDK |
 | `/api/demo-store/{accountId}/checkout/{id}` | Open | `GET`: poll an approval. 202, 200 with the receipt, or 402 |
 | `/api/demo-store/{accountId}/approvals` | Open (demo) | Stands in for the person's bank: `GET` list, `POST { id, answer, code }` |
 | `/api/demo-store/{accountId}/receipts/{id}` | Open (demo) | Dispute evidence (signed receipt) for an attempt |
-| `/api/demo-store/{accountId}/agent` | Open (demo) | `POST { productId, signed }`: buys as an agent would |
+| `GET /api/shops` | Open | The agent's four stores, how each is paid, and whether its payments are set up |
+| `/api/shops/{shopId}/products`, `/checkout`, `/checkout/{id}`, `/approvals` | Open (demo) | A store run by the SDK; the money moves through OBP or Stripe. Connected to `acct_demo` |
+| `/receipt/{shopId}/{attemptId}` | Anyone with the link | The shopper's receipt page: the purchase, the signature check, download |
+| `GET /api/shops/{shopId}/receipts/{attemptId}` | Anyone with the link | The confirmation, the signed receipt and whether its signature is valid |
+| `POST /api/shops/{stripe store}/webhook` | Stripe signature | Stripe test-mode events (`npm run stripe:listen -w @openbuy/demo`) |
+| `POST`, `GET /api/agent/chat` | API key | The agent's chat (AI SDK stream) and its history from memory. Spends OpenRouter credit |
+| `GET`, `DELETE /api/agent/wallet` | API key | The agent's wallet for a chat session; DELETE starts over |
 
-**The dashboard's tabs** (`/dashboard#activity`, `#guardrails`, `#try`, `#sdk`):
+**The dashboard's tabs** (`/dashboard#activity`, `#guardrails`, `#sdk`):
 
 | Tab | What |
 | --- | ---- |
-| Activity | Payments waiting for the person (Yes with code `123`, or No), and the log of every attempt with its receipt |
+| Activity | The log of every attempt with its receipt |
 | Guardrails | Change, add or remove the account's guardrails, and save them |
-| Try it | A small store to buy from as an agent would, signed or unsigned |
 | SDK | How to add the SDK, and what it follows from each protocol, with links |
 
 **Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
@@ -81,18 +88,132 @@ price, calls `openbuy.evaluate(request, { amount })`, and then:
 The agent polls the `poll` URL it was given: `202` while waiting, `200`
 with the receipt after a Yes, `402` after a No or 10 minutes without an answer.
 
-**The demo agent.** The "Try it" buttons call the demo store's `agent` route,
-which sends the same checkout request a real agent would. "Buy signed" signs it with Web Bot
-Auth as a trusted agent named "Demo agent", using the SDK's test agent; "Buy
-unsigned" sends no signature, like Claude today.
+**The shopping agent.** `/agent` talks to a Mastra agent whose tools send the
+same requests a real agent would, signed with Web Bot Auth as "Openbuy shopping
+agent" (the SDK's test agent, trusted by every store). It passes on where the
+person chatting with it is, the way a CDN would, so the purchase is drawn from
+there on the globe. On localhost that is the location of the server's own
+public IP, looked up once an hour.
 
-**What is simulated.** The payment: no bank or card is charged, and receipts say
-`paymentProvider: "simulated"`. The Activity tab stands in for the person's
-bank, with the sandbox code `123`. Everything else (the checks, the signature,
-the guardrails, the approval and its expiry, the signed receipt) is the real SDK.
+**What is simulated.** The shopper: their bank app is the notification in the
+chat (sandbox code `123`), and their money is the agent's wallet plus an OBP
+sandbox account or Stripe's test card. The payments themselves go through the
+real Open Bank Project sandbox and Stripe test mode, and everything else (the
+checks, the signature, the guardrails, the approval and its expiry, the signed
+receipt) is the real SDK.
 
 Accounts, guardrails and the activity log survive a restart (the JSON file). The
 demo store's pending approvals and receipts are in memory and reset.
+
+## Dashboard: the globe
+
+The dashboard's Globe tab shows every attempt on the signed-in person's store on a 3D globe
+(three.js), with an arc from where the agent's request came from to the store,
+colored by result (paid, needs OK, blocked, rejected), plus 24-hour totals and
+the latest attempts. It updates live over Server-Sent Events.
+
+How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
+
+- **Three layers:** a semi-transparent ocean sphere with a fresnel rim and a
+  halo, twinkling land dots, and animated arcs with landing rings.
+- **Dot placement:** a Fibonacci (sunflower) spiral via `setFromSphericalCoords`,
+  so dots don't bunch up at the poles.
+- **Country mapping:** `public/globe/countries.png` encodes a country id in each
+  land pixel (`id = R * 256 + G`, `B = 255` marks land). The scene reads it with
+  `getImageData`, tags every dot with its country, and animates countries as a
+  group: those with attempts glow, and pulse when a new one arrives.
+- **Performance:** renders with `setAnimationLoop` only while the globe is on
+  screen and the tab is visible, antialias off and pixel ratio capped at 2,
+  resizes batched per frame. three.js loads in its own chunk, only on the
+  dashboard. Reduced motion turns off rotation and arc animation.
+- **Theme:** colors come from design tokens (read from hidden swatches), so the
+  globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
+
+**Data.** Everything on the globe and in Activity is real: what the account's
+stores reported through the SDK. There is no database yet: the live log is in
+memory in the server process (`attempts.server.ts`), and after a restart it is
+refilled from the reported events, which the platform keeps on disk
+(`loadAttempts` in `lib/globe-events.ts`). For the demo account, that is every
+purchase the shopping agent on `/agent` tried.
+
+**From the checkout to the globe.** Every decision a store reports
+(`POST /api/v1/events`) goes into that account's log (`recordOnGlobe`), with
+what was bought (`evaluate`'s `description`) and where the request came from
+(`evaluate`'s `location`). The store reads the location from the CDN's
+geolocation headers (Vercel's `x-vercel-ip-*` or Cloudflare's `cf-ip*`). The
+shopping agent passes on the location of the person chatting with it; on
+localhost there are no CDN headers, so in development the server looks up the
+location of its own public IP once an hour (`locationOfRequest` in
+`lib/geo.ts`, using ipwho.is). A report without a location is drawn from the
+store's own city.
+
+**An arc per state.** A purchase that needs the person's OK flies once in the
+"needs OK" color; when the answer arrives it flies again in the final color
+(paid, or refused), and the totals move with it (`currentOutcome`). An approval
+nobody answered within 10 minutes is shown as expired.
+
+The store API doesn't check who is asking (demo auth is client-side), so a
+real backend must authorize it.
+
+To regenerate the country map (Natural Earth, public domain):
+
+```sh
+cd demo
+curl -sLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson
+node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
+```
+
+## Dashboard: payment details
+
+The Globe and Activity tabs share one live attempt log (`AttemptsProvider`):
+every decision the SDK reports (browse, cart and checkout). The Globe tab shows the latest 12 with a link to
+Activity, which lists them all with filters (Paid, Waiting for OK, Refused;
+they don't overlap). A payment and its updates, such as the person's answer,
+show up in both tabs at once. The globe and the totals count checkouts only.
+
+Click any payment, in the globe's log or in Activity, to open its details:
+
+- **Buyer:** who the purchase was for (name and email), as the store or the
+  agent sent it. An agent's claim isn't verified, and the panel says so.
+- **Agent:** its name, whether it was verified and with which protocol, and the
+  domain that signed (`Signature-Agent`).
+- **Decision:** why (reason, refusal code), the guardrails version, and every
+  check that ran (rate limit, identity, stage, guardrails), passed or failed.
+- **Request:** time, where it came from, the attempt id.
+- **The person's answer** for "needs OK" payments, live, and the **signed
+  receipt** once paid.
+- **Logs:** View or Download JSON with everything logged for that transaction:
+  the SDK's full decision (identity, intent, limits, mandates, checks), the
+  events it reported, the approval record and the signed receipt with its
+  public key. Payment tokens are redacted. It comes from
+  `GET /api/demo-store/[accountId]/transactions/[attemptId]`, which also
+  finds purchases made at the shopping agent's stores.
+
+The buyer comes from the SDK: `evaluate({ buyer })` for a store's signed-in
+customer, else the `buyer` an agent sends (ACP's shape or `{ name, email }`).
+The shopping agent does not send a buyer yet.
+
+## Dashboard: settings
+
+The dashboard's Settings tab:
+
+- **Store:** name and location (a city from a short list). The SDK gets the
+  name with the guardrails (`store.name` in `GET /api/v1/policy`), within a
+  minute and with no deploy, and uses it for approval prompts and receipts
+  (`openbuy.merchantName()`). The globe uses the name and the city.
+- **Decision model (optional):** Off, Advise or Decide, for the checkouts the
+  guardrails send to the person (see
+  [Review](../README.md#review-an-optional-decision-model)). The SDK gets it with the
+  guardrails (`review.mode`), and asks Openbuy's model at
+  `POST /api/v1/review`. The card shows which model answers on this server.
+- **API key:** show, copy, rotate. Rotating replaces the key at once, so the
+  store needs the new one in `OPENBUY_API_KEY`.
+- **SDK connection:** when a store using the key last read the guardrails and
+  last reported a decision (kept in memory). The dashboard's own reads send
+  `x-openbuy-client: dashboard` and don't count.
+- **Account:** ID, email, created.
+
+API: `GET`/`PUT /api/v1/account`, `POST /api/v1/account/key`, `POST /api/v1/review`, all with the key.
 
 ## Look
 

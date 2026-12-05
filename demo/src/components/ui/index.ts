@@ -5,6 +5,8 @@ export type { BadgeProps, BadgeTone } from './Badge';
 export { Button } from './Button';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button';
 export { Card } from './Card';
+export { Checkbox } from './Checkbox';
+export type { CheckboxProps } from './Checkbox';
 export { Tag } from './Tag';
 export type { TagProps } from './Tag';
 export type { CardPadding, CardProps, CardVariant } from './Card';

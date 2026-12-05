@@ -3,23 +3,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import type { AgentLimitsInput, PolicyInput } from '@openbuy/merchant';
-import { Button, Card, Field, Stack, Text } from '@/components/ui';
+import { Button, Card, Checkbox, Field, Stack, Text } from '@/components/ui';
 import { useAccount } from './AccountContext';
 import type { PolicyView } from '@/lib/policy-preview';
 import { colors, fontSizes, radii, space } from '@/styles/tokens.stylex';
 
 type Limits = AgentLimitsInput;
-type AgentRule = { name: string; limits: Limits | 'block' };
 
 const toMinor = (major: string) => Math.round(Number(major) * 100);
 
 /** The SDK's validation messages name fields in code; say them the way this screen labels them. */
 function friendly(message: string): string {
-  const where = /policy\.agents\[/.test(message)
-    ? 'In a rule for one agent'
-    : /policy\.unknown/.test(message)
-      ? 'For unknown agents'
-      : 'For verified agents';
+  const where = /policy\.unknown/.test(message) ? 'For unknown agents' : 'For verified agents';
   if (/autoApproveMax cannot be above blockAbove/.test(message)) {
     return `${where}: “Pay at once up to” cannot be higher than “Block purchases above”.`;
   }
@@ -49,10 +44,7 @@ function Amount({
   return (
     <div {...stylex.props(styles.row)}>
       {optional ? (
-        <label {...stylex.props(styles.check)}>
-          <input type="checkbox" checked={on} onChange={(event) => onChange(event.target.checked ? (fallback ?? 0) : null)} />
-          {label}
-        </label>
+        <Checkbox label={label} checked={on} onChange={(event) => onChange(event.target.checked ? (fallback ?? 0) : null)} />
       ) : (
         <Text as="span" size="sm">
           {label}
@@ -83,10 +75,7 @@ function Amount({
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label {...stylex.props(styles.check)}>
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      {label}
-    </label>
+    <Checkbox label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />
   );
 }
 
@@ -108,7 +97,7 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   );
 }
 
-/** Limit fields shared by verified agents, unknown agents and per-agent rules. */
+/** Limit fields shared by verified and unknown agents. */
 function LimitFields({ limits, onChange, askAlways }: { limits: Limits; onChange: (limits: Limits) => void; askAlways: boolean }) {
   const set = (patch: Limits) => onChange({ ...limits, ...patch });
   return (
@@ -181,8 +170,6 @@ export function GuardrailsEditor() {
   };
   const verified = draft.verified ?? {};
   const unknown = draft.unknown ?? {};
-  const agents: AgentRule[] = Object.entries(draft.agents ?? {}).map(([name, limits]) => ({ name, limits }));
-  const setAgents = (next: AgentRule[]) => update({ agents: Object.fromEntries(next.map((a) => [a.name, a.limits])) });
   const rateLimit = draft.rateLimit === false ? null : (draft.rateLimit ?? {});
   const dirty = JSON.stringify(draft) !== saved;
 
@@ -196,7 +183,7 @@ export function GuardrailsEditor() {
     setDraft(body.policy);
     setSaved(JSON.stringify(body.policy));
     setError(null);
-    setStatus('Saved to your account. Every store using your API key picks it up at its next refresh: within a minute, or 2 seconds for the demo store.');
+    setStatus('Saved to your account. Every store using your API key picks it up at its next refresh, within a minute (2 seconds for the demo store).');
   }
 
   return (
@@ -219,46 +206,6 @@ export function GuardrailsEditor() {
         {unknown === 'block' ? null : (
           <LimitFields limits={unknown} askAlways onChange={(limits) => update({ unknown: { ...limits, autoApproveMax: 0 } })} />
         )}
-      </Group>
-
-      <Group title="Rules for one agent" hint="Different limits for a named agent, or block it. Use the agent’s name, e.g. “Demo agent”.">
-        {agents.map((agent, index) => (
-          <Stack key={index} gap="sm" xstyle={styles.agent}>
-            <Field
-              label="Agent name"
-              value={agent.name}
-              onChange={(event) => setAgents(agents.map((a, i) => (i === index ? { ...a, name: event.target.value } : a)))}
-            />
-            <Check
-              label="Block this agent"
-              checked={agent.limits === 'block'}
-              onChange={(block) =>
-                setAgents(agents.map((a, i) => (i === index ? { ...a, limits: block ? 'block' : { ...verified } } : a)))
-              }
-            />
-            {agent.limits === 'block' ? null : (
-              <LimitFields
-                limits={agent.limits}
-                askAlways={false}
-                onChange={(limits) => setAgents(agents.map((a, i) => (i === index ? { ...a, limits } : a)))}
-              />
-            )}
-            <div>
-              <Button variant="ghost" size="sm" onClick={() => setAgents(agents.filter((_, i) => i !== index))}>
-                Remove this rule
-              </Button>
-            </div>
-          </Stack>
-        ))}
-        <div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setAgents([...agents, { name: agents.length === 0 ? 'Demo agent' : '', limits: { ...verified } }])}
-          >
-            Add a rule for an agent
-          </Button>
-        </div>
       </Group>
 
       <Group title="Rate limit" hint="Too many checkout attempts in a short time block the client (429).">
@@ -357,13 +304,6 @@ const styles = stylex.create({
     gap: space.md,
     minHeight: '36px',
   },
-  check: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: space.xs,
-    fontSize: fontSizes.sm,
-    cursor: 'pointer',
-  },
   money: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -381,18 +321,15 @@ const styles = stylex.create({
     backgroundColor: colors.fill,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: colors.border,
+    // Focus: a solid emphasis border (black, white in dark mode) instead of the browser's ring.
+    borderColor: { default: colors.border, ':hover': colors.borderStrong, ':focus': colors.emphasis },
     borderRadius: radii.md,
+    boxShadow: { default: 'none', ':focus': `0 0 0 1px ${colors.emphasis}` },
+    outlineStyle: 'none',
   },
   grid: {
     display: 'grid',
     gridTemplateColumns: { default: '1fr', '@media (min-width: 640px)': '1fr 1fr 1fr' },
     gap: space.md,
-  },
-  agent: {
-    paddingTop: space.md,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: colors.border,
   },
 });

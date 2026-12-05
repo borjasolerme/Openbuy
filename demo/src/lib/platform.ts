@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { AccountEvent, PolicyInput } from '@openbuy/merchant';
+import type { AccountEvent, PolicyInput, ReviewMode } from '@openbuy/merchant';
 
 /**
  * The Openbuy platform's data: accounts, their guardrails, and the events
@@ -16,6 +16,25 @@ export interface Account {
   apiKey: string;
   email: string;
   createdAt: string;
+  /** Set in the dashboard's Settings. The SDK gets `storeName` with the guardrails. */
+  profile?: StoreProfile;
+  /**
+   * Set in the dashboard's Settings: whether a decision model reviews the
+   * unclear checkouts. The SDK gets it with the guardrails. Absent: off.
+   */
+  review?: ReviewMode;
+}
+
+export interface StoreProfile {
+  storeName?: string;
+  /** One of CITIES (lib/cities.ts): where the store sits on the globe. */
+  city?: string;
+}
+
+/** When the account's SDK last read the guardrails and last reported a decision (ISO). In memory only. */
+export interface ConnectionStatus {
+  lastPolicyReadAt?: string;
+  lastEventAt?: string;
 }
 
 interface Data {
@@ -76,6 +95,9 @@ export function accountById(id: string): Account | undefined {
   return load().accounts.find((a) => a.id === id);
 }
 
+/** Every account. */
+export const listAccounts = (): readonly Account[] => load().accounts;
+
 /** The account a request's `Authorization: Bearer <api key>` belongs to. */
 export function accountFromRequest(request: Request): Account | undefined {
   const key = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
@@ -90,7 +112,46 @@ export function setPolicy(accountId: string, policy: PolicyInput): void {
   save(data);
 }
 
+export function setProfile(accountId: string, profile: StoreProfile): Account | undefined {
+  const data = load();
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return undefined;
+  account.profile = profile;
+  save(data);
+  return account;
+}
+
+export function setReviewMode(accountId: string, mode: ReviewMode): Account | undefined {
+  const data = load();
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return undefined;
+  account.review = mode;
+  save(data);
+  return account;
+}
+
+/** Replace the account's API key. The old one stops working at once. */
+export function rotateKey(accountId: string): Account | undefined {
+  const data = load();
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return undefined;
+  account.apiKey = randomKey();
+  save(data);
+  return account;
+}
+
+// Kept in memory, not in the file: the SDK reads the guardrails every minute.
+const globalForStatus = globalThis as typeof globalThis & { openbuyConnection?: Map<string, ConnectionStatus> };
+const connections = (globalForStatus.openbuyConnection ??= new Map());
+
+export const connectionOf = (accountId: string): ConnectionStatus => connections.get(accountId) ?? {};
+
+export function markPolicyRead(accountId: string): void {
+  connections.set(accountId, { ...connectionOf(accountId), lastPolicyReadAt: new Date().toISOString() });
+}
+
 export function addEvent(accountId: string, event: AccountEvent): void {
+  connections.set(accountId, { ...connectionOf(accountId), lastEventAt: new Date().toISOString() });
   const data = load();
   const events = (data.events[accountId] ??= []);
   events.unshift(event);

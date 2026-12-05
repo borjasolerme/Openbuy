@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import type { Attempt, Outcome } from '@/lib/attempts';
+import { currentOutcome, type Attempt, type Outcome } from '@/lib/attempts';
 import { colors, hues, media } from '@/styles/tokens.stylex';
 import type { GlobeColors, GlobeHandle, LatLon } from './globeScene';
 
@@ -116,23 +116,29 @@ export function Globe({ store, attempts, xstyle }: GlobeProps) {
   );
 }
 
-/** Pushes attempts into the scene: country glow for all, arcs for unseen ids. */
+/**
+ * Pushes attempts into the scene: country glow for all, and an arc for each
+ * attempt in each state it goes through. A purchase waiting for the person's
+ * OK flies once in the "needs OK" color, and again in the final color when
+ * the answer arrives (paid, or refused).
+ */
 function syncGlobe(handle: GlobeHandle, list: Attempt[], seenRef: RefObject<Set<string> | null>) {
   const counts: Record<string, number> = {};
   for (const a of list) counts[a.from.country] = (counts[a.from.country] ?? 0) + 1;
   handle.setCountryActivity(counts);
 
-  const toArc = (a: Attempt) => ({ id: a.id, from: a.from, outcome: a.outcome, country: a.from.country });
+  const stateOf = (a: Attempt) => `${a.id}:${currentOutcome(a)}`;
+  const toArc = (a: Attempt) => ({ id: stateOf(a), from: a.from, outcome: currentOutcome(a), country: a.from.country });
   const seen = seenRef.current;
   if (!seen) {
     // First data: replay the most recent attempts, oldest first.
     if (list.length === 0) return; // wait for data before marking history as seen
-    seenRef.current = new Set(list.map((a) => a.id));
+    seenRef.current = new Set(list.map(stateOf));
     handle.addArcs(list.slice(0, REPLAY_COUNT).reverse().map(toArc), REPLAY_STAGGER_MS);
     return;
   }
-  const fresh = list.filter((a) => !seen.has(a.id));
-  for (const a of fresh) seen.add(a.id);
+  const fresh = list.filter((a) => !seen.has(stateOf(a)));
+  for (const a of fresh) seen.add(stateOf(a));
   if (fresh.length) handle.addArcs(fresh.reverse().map(toArc), 180);
 }
 

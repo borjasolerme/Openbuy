@@ -10,11 +10,6 @@ export interface Store {
   country: string;
   lat: number;
   lon: number;
-  /**
-   * True for the demo store: simulated attempts keep it busy, alongside the
-   * real ones its SDK reports.
-   */
-  simulated: boolean;
 }
 
 export const DEMO_STORE: Store = {
@@ -24,7 +19,6 @@ export const DEMO_STORE: Store = {
   country: 'IE',
   lat: 53.35,
   lon: -6.26,
-  simulated: true,
 };
 
 /** Short, stable id from an email, so it never shows up in URLs. */
@@ -39,8 +33,9 @@ export const storeIdForEmail = (email: string) =>
   email.trim().toLowerCase() === DEMO_ACCOUNT.email ? DEMO_STORE.id : `store-${hashId(email.trim().toLowerCase())}`;
 
 /**
- * The demo account runs the demo store. Any other account gets its own empty
- * store (same location) until its SDK reports checkouts.
+ * The demo account runs the demo store, which the shopping agent on /agent
+ * buys from. Any other account gets its own store (same location), empty until
+ * its SDK reports checkouts.
  */
 export function storeForUser(user: User): Store {
   if (user.email === DEMO_ACCOUNT.email) return DEMO_STORE;
@@ -48,8 +43,5 @@ export function storeForUser(user: User): Store {
     ...DEMO_STORE,
     id: storeIdForEmail(user.email),
     name: `${user.name}'s store`,
-    simulated: false,
   };
 }
-
-export const isSimulatedStore = (storeId: string) => storeId === DEMO_STORE.id;

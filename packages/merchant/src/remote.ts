@@ -1,11 +1,14 @@
 import type { Approval } from './approvals.ts';
-import type { Decision, RequestLocation } from './model.ts';
+import type { Buyer, CheckResult, Decision, RequestLocation } from './model.ts';
 import { definePolicy, type Policy, type PolicyInput } from './policy.ts';
+import { REVIEW_MODES, type Reviewer, type ReviewMode, type ReviewResult } from './review.ts';
 
 /**
  * The link to an Openbuy account. With an API key, the SDK:
- * - reads the account's guardrails, set in the Openbuy dashboard, and
- * - reports each decision and approval, so they appear in that dashboard.
+ * - reads the account's guardrails and settings, set in the Openbuy dashboard,
+ * - reports each decision and approval, so they appear in that dashboard, and
+ * - when the review is switched on in Settings, asks Openbuy's decision model
+ *   about the unclear cases (the SDK needs no model key of its own).
  *
  * It never sits in the way of a checkout: a slow or unreachable Openbuy only
  * means the last guardrails received (or the ones in your code) keep applying,
@@ -27,6 +30,8 @@ export interface DecisionEvent {
   type: 'decision';
   attemptId: string;
   at: string;
+  /** The store that decided: its `merchant` name. An account can have several stores. */
+  store?: string;
   agent: string;
   agentStatus: Decision['agent']['status'];
   /** Host of the verified agent's Signature-Agent, e.g. "chatgpt.com". */
@@ -44,6 +49,12 @@ export interface DecisionEvent {
   description?: string;
   /** Where the request came from, from `evaluate`'s `location`. */
   location?: RequestLocation;
+  /** Who the purchase is for: `evaluate`'s `buyer`, else the `buyer` the agent sent. */
+  buyer?: Buyer;
+  /** Each check that ran and what it found, in order: why the decision went this way. */
+  checks?: CheckResult[];
+  /** What the decision model answered, when the review ran. */
+  review?: ReviewResult;
 }
 
 /** What is sent to the dashboard when the person answers (or doesn't). */
@@ -57,7 +68,7 @@ export interface ApprovalEvent {
 
 export type AccountEvent = DecisionEvent | ApprovalEvent;
 
-export function toDecisionEvent(decision: Decision): DecisionEvent {
+export function toDecisionEvent(decision: Decision, store?: string): DecisionEvent {
   const { agent, intent } = decision;
   return {
     type: 'decision',
@@ -74,14 +85,24 @@ export function toDecisionEvent(decision: Decision): DecisionEvent {
     ...(decision.outcome === 'reject' ? { status: decision.status, code: decision.code } : {}),
     ...(decision.outcome === 'allow' ? {} : { reason: decision.reason }),
     policyVersion: decision.policyVersion,
+    ...(store ? { store } : {}),
     ...(intent.description ? { description: intent.description } : {}),
     ...(decision.location ? { location: decision.location } : {}),
+    ...(decision.buyer ? { buyer: decision.buyer } : {}),
+    checks: decision.checks,
+    ...(decision.review ? { review: decision.review } : {}),
   };
 }
 
 export interface Account {
   /** The account's guardrails, refreshed when older than `refreshMs`. Undefined until the first successful read. */
   policy(): Promise<Policy | undefined>;
+  /** The store name set in the account (from the last policy read), if any. */
+  storeName(): string | undefined;
+  /** The review mode set in the account's Settings (from the last policy read), if any. */
+  reviewMode(): ReviewMode | undefined;
+  /** Ask Openbuy's decision model about one checkout. Throws when it can't answer. */
+  review: Reviewer;
   /** Send an event to the dashboard. Fire and forget. */
   report(event: AccountEvent): void;
 }
@@ -95,6 +116,8 @@ export function connectAccount(
   const timeoutMs = options.timeoutMs ?? 2_000;
   const headers = { authorization: `Bearer ${options.apiKey}`, 'content-type': 'application/json' };
   let policy: Policy | undefined;
+  let storeName: string | undefined;
+  let reviewMode: ReviewMode | undefined;
   let fetchedAt = -Infinity;
   let inFlight: Promise<void> | undefined;
 
@@ -104,7 +127,17 @@ export function connectAccount(
         headers,
         signal: AbortSignal.timeout(timeoutMs),
       });
-      if (response.ok) policy = definePolicy((await response.json()) as PolicyInput);
+      if (response.ok) {
+        // The account's store profile and review setting ride along with the guardrails.
+        const { store, review, ...input } = (await response.json()) as PolicyInput & {
+          store?: { name?: unknown };
+          review?: { mode?: unknown };
+        };
+        policy = definePolicy(input);
+        const name = typeof store?.name === 'string' ? store.name.trim() : '';
+        storeName = name || undefined;
+        reviewMode = REVIEW_MODES.find((m) => m === review?.mode);
+      }
     } catch {
       // Unreachable, slow, or an unusable policy: keep the last one.
     } finally {
@@ -119,6 +152,18 @@ export function connectAccount(
         await inFlight;
       }
       return policy;
+    },
+    storeName: () => storeName,
+    reviewMode: () => reviewMode,
+    async review(signals, { abortSignal }) {
+      const response = await deps.fetch(`${endpoint}/api/v1/review`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ signals }),
+        signal: abortSignal,
+      });
+      if (!response.ok) throw new Error(`Openbuy answered ${response.status}`);
+      return (await response.json()) as ReturnType<Reviewer>;
     },
     report(event) {
       void deps

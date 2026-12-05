@@ -10,6 +10,7 @@ import {
   rejectResponse,
   type Decision,
   type RejectDecision,
+  type Reviewer,
 } from '../src/index.ts';
 import { createTestAgent } from '../src/testing.ts';
 
@@ -227,44 +228,51 @@ describe('Mastercard Agent Pay conformance', () => {
   });
 });
 
-describe('the risk hook cannot break a checkout', () => {
-  async function evaluateWith(risk: NonNullable<Parameters<typeof createOpenbuy>[0]['risk']>) {
+describe('a reviewer that fails never decides: the person is asked', () => {
+  async function evaluateWith(reviewer: Reviewer) {
     const agent = await createTestAgent();
-    const openbuy = createOpenbuy({ merchant: 'Demo store', trustedAgents: [agent.trusted({ keys: true })], risk, riskTimeoutMs: 50 });
+    const openbuy = createOpenbuy({
+      merchant: 'Demo store',
+      trustedAgents: [agent.trusted({ keys: true })],
+      review: { mode: 'decide', reviewer, timeoutMs: 50 },
+    });
     return openbuy.evaluate(await agent.sign(post('/api/checkout')), { amount: money(340) });
   }
-  const riskCheck = (d: Decision) => d.checks.find((c) => c.check === 'risk');
+  const reviewCheck = (d: Decision) => d.checks.find((c) => c.check === 'review');
 
-  it('continues when the hook throws', async () => {
+  it('when it throws', async () => {
     const decision = await evaluateWith(() => {
       throw new Error('model server down');
     });
     expect(decision.outcome).toBe('needs_approval');
-    expect(decision.risk).toBeUndefined();
-    expect(riskCheck(decision)).toEqual({
-      check: 'risk',
+    expect(decision.review).toBeUndefined();
+    expect(reviewCheck(decision)).toEqual({
+      check: 'review',
       passed: false,
-      detail: 'The risk hook failed: model server down. Skipped: the risk hook is advisory.',
+      detail: 'The review failed: model server down. The person is asked instead.',
     });
   });
 
-  it('continues when the hook rejects or returns nonsense', async () => {
+  it('when it rejects or returns nonsense', async () => {
     expect((await evaluateWith(async () => Promise.reject(new Error('503')))).outcome).toBe('needs_approval');
-    const nonsense = await evaluateWith((() => ({ score: 'high' })) as never);
+    const nonsense = await evaluateWith((() => ({ risk: 'high' })) as never);
     expect(nonsense.outcome).toBe('needs_approval');
-    expect(riskCheck(nonsense)?.detail).toContain('something other than { score, note }');
+    expect(reviewCheck(nonsense)?.detail).toBe('The reviewer did not return a risk from 0 to 1. The person is asked instead.');
+    // A number outside 0 to 1 is not an answer either, even one that would approve.
+    const negative = await evaluateWith(() => ({ model: 'm', risk: -1 }));
+    expect(negative.outcome).toBe('needs_approval');
   });
 
-  it('stops waiting for a hook that never answers, and tells it to abort', async () => {
+  it('when it never answers: it stops waiting and tells it to abort', async () => {
     let aborted = false;
     const started = Date.now();
-    const decision = await evaluateWith(({ abortSignal }) => {
+    const decision = await evaluateWith((_signals, { abortSignal }) => {
       abortSignal.addEventListener('abort', () => (aborted = true));
       return new Promise(() => {});
     });
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(decision.outcome).toBe('needs_approval');
-    expect(riskCheck(decision)?.detail).toBe('The risk hook did not answer in 50 ms. Skipped: the risk hook is advisory.');
+    expect(reviewCheck(decision)?.detail).toBe('The review did not answer in 50 ms. The person is asked instead.');
     expect(aborted).toBe(true);
   });
 });

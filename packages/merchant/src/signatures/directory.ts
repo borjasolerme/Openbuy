@@ -18,7 +18,8 @@ interface CachedDirectory {
 }
 
 /**
- * Fetches and caches agents' public keys.
+ * Fetches and caches agents' public keys: from a Web Bot Auth key directory,
+ * or from a UCP profile. Both are JSON documents with a `keys` JWK Set.
  *
  * Not verified yet: the directory response's own signature. The directory is
  * trusted because it is fetched over HTTPS from an origin the store listed.
@@ -59,16 +60,18 @@ export class KeyDirectory {
     });
     if (!response.ok) throw new Error(`Key directory ${url} answered ${response.status}`);
 
-    const body = (await response.json()) as { keys?: unknown };
+    // `keys` is the JWK Set of a key directory or a UCP profile. Earlier UCP profiles called it `signing_keys`.
+    const body = (await response.json()) as { keys?: unknown; signing_keys?: unknown };
+    const listed = Array.isArray(body.keys) ? body.keys : Array.isArray(body.signing_keys) ? body.signing_keys : [];
     const keys = new Map<string, JsonWebKey>();
-    for (const jwk of Array.isArray(body.keys) ? (body.keys as JsonWebKey[]) : []) {
+    for (const jwk of listed as JsonWebKey[]) {
       try {
         keys.set(await jwkThumbprint(jwk), jwk);
         // Registries that hand out their own key ids list them as `kid`.
         const kid = (jwk as { kid?: unknown }).kid;
         if (typeof kid === 'string') keys.set(kid, jwk);
       } catch {
-        // Not an Ed25519 key: skip it.
+        // A key type the SDK does not verify: skip it.
       }
     }
     return keys;

@@ -1,69 +1,26 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { Badge, Card, Heading, Stack, Tag, Text } from '@/components/ui';
-import type { BadgeTone } from '@/components/ui';
-import { currentUser, type User } from '@/lib/auth';
-import { OUTCOME_LABEL, OUTCOMES, STREAM_EVENT, type Attempt, type Outcome } from '@/lib/attempts';
+import { Badge, Card, Heading, Stack, Text } from '@/components/ui';
+import { currentOutcome, isCheckout, OUTCOME_LABEL, OUTCOMES, type Attempt, type Outcome } from '@/lib/attempts';
 import { formatEur } from '@/lib/products';
-import { storeForUser, type Store } from '@/lib/stores';
 import { colors, fontSizes, media, radii, space } from '@/styles/tokens.stylex';
+import { AttemptList } from './AttemptList';
+import { useAttempts } from './AttemptsContext';
 import { Globe } from './Globe';
 
-const KEEP = 500;
 const LOG_ROWS = 12;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const OUTCOME_TONE: Record<Outcome, BadgeTone> = {
-  paid: 'success',
-  needs_approval: 'warning',
-  blocked: 'danger',
-  rejected: 'neutral',
-};
-
-type Connection = 'connecting' | 'live' | 'reconnecting';
-
-/** Live view of the signed-in person's store: globe, totals and the attempt log. */
+/** Live view of the signed-in person's store: globe, totals and the latest attempts. */
 export function StoreDashboard() {
-  // The session lives in localStorage: read it as an external store. The
-  // snapshot is a string so it stays referentially stable between reads.
-  const session = useSyncExternalStore(subscribeToSession, readSession, () => null);
-  const store = useMemo<Store | null>(() => (session ? storeForUser(JSON.parse(session) as User) : null), [session]);
-  const [attempts, setAttempts] = useState<Attempt[] | null>(null);
-  const [connection, setConnection] = useState<Connection>('connecting');
-
-  // Snapshot, then live updates over Server-Sent Events.
-  useEffect(() => {
-    if (!store) return;
-    let cancelled = false;
-    const base = `/api/stores/${encodeURIComponent(store.id)}/attempts`;
-
-    fetch(`${base}?limit=200`, { cache: 'no-store' })
-      .then((r) => r.json() as Promise<{ attempts: Attempt[] }>)
-      .then(({ attempts: initial }) => {
-        if (!cancelled) setAttempts((live) => merge(initial, live ?? []));
-      })
-      .catch(() => !cancelled && setAttempts((live) => live ?? []));
-
-    const source = new EventSource(`${base}/stream`);
-    source.addEventListener(STREAM_EVENT.ready, () => setConnection('live'));
-    source.addEventListener(STREAM_EVENT.attempt, (event) => {
-      const attempt = JSON.parse((event as MessageEvent<string>).data) as Attempt;
-      setAttempts((prev) => merge([attempt], prev ?? []));
-    });
-    // EventSource reconnects by itself; just reflect it.
-    source.onerror = () => setConnection('reconnecting');
-
-    return () => {
-      cancelled = true;
-      source.close();
-    };
-  }, [store]);
-
+  const { store, attempts, connection } = useAttempts();
+  // The globe and the totals are about purchases; browsing and cart stay in the log.
+  const checkouts = useMemo(() => attempts?.filter(isCheckout) ?? null, [attempts]);
   // Only after data loads on the client: summarize() reads the clock, which
   // Cache Components forbids during prerender.
-  const stats = useMemo(() => (attempts ? summarize(attempts) : null), [attempts]);
+  const stats = useMemo(() => (checkouts ? summarize(checkouts) : null), [checkouts]);
 
   if (!store) return null;
 
@@ -76,18 +33,17 @@ export function StoreDashboard() {
               {store.name}
             </Heading>
             <Text size="sm" tone="secondary">
-              Agents buying from {store.city}, worldwide · last 24 h
+              {store.city} store, last 24 hours
             </Text>
           </Stack>
           <Stack direction="row" gap="xs" align="center" wrap>
-            {store.simulated ? <Tag>Simulated data</Tag> : null}
             <Badge tone={connection === 'live' ? 'success' : 'neutral'} dot>
               {connection === 'live' ? 'Live' : connection === 'connecting' ? 'Connecting' : 'Reconnecting'}
             </Badge>
           </Stack>
         </div>
 
-        <Globe store={store} attempts={attempts ?? []} />
+        <Globe store={store} attempts={checkouts ?? []} />
 
         <ul aria-label="Arc colors" {...stylex.props(styles.legend)}>
           {OUTCOMES.map((o) => (
@@ -101,8 +57,7 @@ export function StoreDashboard() {
 
       <div {...stylex.props(styles.stats)}>
         <Stat label="Attempts" value={stats ? String(stats.total) : '–'} />
-        <Stat label="Paid" value={stats ? formatEur(stats.paidVolume) : '–'} detail={stats ? `${stats.counts.paid} orders` : undefined} />
-        <Stat label="Waiting for OK" value={stats ? String(stats.counts.needs_approval) : '–'} />
+        <Stat label="Paid" value={stats ? formatTotal(stats.paidVolume) : '–'} detail={stats ? `${stats.counts.paid} orders` : undefined} />
         <Stat label="Blocked or rejected" value={stats ? String(stats.counts.blocked + stats.counts.rejected) : '–'} />
         <Stat label="Countries" value={stats ? String(stats.countries) : '–'} detail={stats?.topCountry ?? undefined} />
       </div>
@@ -113,9 +68,10 @@ export function StoreDashboard() {
             <Heading level={2} size="md">
               Latest attempts
             </Heading>
-            <Text size="sm" tone="tertiary">
-              Agent · amount · result · reason
-            </Text>
+            {/* A plain hash link: the tabs follow the URL hash. */}
+            <a href="#activity" {...stylex.props(styles.seeAll)}>
+              See all in Activity
+            </a>
           </Stack>
           {attempts === null ? (
             <Text size="sm" tone="tertiary">
@@ -126,39 +82,7 @@ export function StoreDashboard() {
               No attempts yet. They appear here and on the globe as soon as an agent checks out.
             </Text>
           ) : (
-            <ol {...stylex.props(styles.log)}>
-              {attempts.slice(0, LOG_ROWS).map((a) => (
-                <li key={a.id} {...stylex.props(styles.row)}>
-                  <Text as="span" size="xs" tone="tertiary" mono xstyle={styles.time}>
-                    {formatTime(a.at)}
-                  </Text>
-                  <span {...stylex.props(styles.who)}>
-                    <Text as="span" size="sm" weight="medium" tone="strong">
-                      {a.agent}
-                    </Text>
-                    <Text as="span" size="xs" tone="tertiary">
-                      {a.from.city} · {a.verified ? a.agentOrigin : 'unsigned'}
-                    </Text>
-                  </span>
-                  <span {...stylex.props(styles.what)}>
-                    <Text as="span" size="sm" tone="primary">
-                      {formatEur(a.amount)}
-                    </Text>
-                    <Text as="span" size="xs" tone="tertiary">
-                      {a.productName}
-                    </Text>
-                  </span>
-                  <span {...stylex.props(styles.result)}>
-                    <Badge tone={OUTCOME_TONE[a.outcome]}>
-                      {OUTCOME_LABEL[a.outcome]} · {a.status}
-                    </Badge>
-                    <Text as="span" size="xs" tone="tertiary">
-                      {a.reason}
-                    </Text>
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <AttemptList attempts={attempts} limit={LOG_ROWS} />
           )}
         </Stack>
       </Card>
@@ -168,7 +92,7 @@ export function StoreDashboard() {
 
 function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <Card variant="panel" padding="md">
+    <Card variant="panel" padding="none" xstyle={styles.stat}>
       <Stack gap="xxs">
         <Text as="span" size="xs" tone="secondary">
           {label}
@@ -186,34 +110,22 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
   );
 }
 
-function readSession() {
-  const user = currentUser();
-  return user ? JSON.stringify(user) : null;
-}
+/** Big totals without cents, so the figure fits its card ("€25,920", not "€25,920.00"). */
+const formatTotal = (cents: number) =>
+  cents >= 100_000
+    ? new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(cents / 100)
+    : formatEur(cents);
 
-function subscribeToSession(onChange: () => void) {
-  window.addEventListener('storage', onChange); // log in/out in another tab
-  return () => window.removeEventListener('storage', onChange);
-}
-
-/** Newest first, no duplicates, bounded. */
-function merge(incoming: Attempt[], current: Attempt[]) {
-  const seen = new Set<string>();
-  return [...incoming, ...current]
-    .filter((a) => (seen.has(a.id) ? false : (seen.add(a.id), true)))
-    .sort((a, b) => b.at - a.at)
-    .slice(0, KEEP);
-}
-
-function summarize(list: Attempt[]) {
+function summarize(list: (Attempt & { amount: number })[]) {
   const since = Date.now() - DAY_MS;
   const recent = list.filter((a) => a.at >= since);
   const counts: Record<Outcome, number> = { paid: 0, needs_approval: 0, blocked: 0, rejected: 0 };
   const byCountry = new Map<string, { city: string; n: number }>();
   let paidVolume = 0;
   for (const a of recent) {
-    counts[a.outcome]++;
-    if (a.outcome === 'paid') paidVolume += a.amount;
+    const outcome = currentOutcome(a); // an approved purchase counts as paid, not as waiting
+    counts[outcome]++;
+    if (outcome === 'paid') paidVolume += a.amount;
     const c = byCountry.get(a.from.country) ?? { city: a.from.city, n: 0 };
     c.n++;
     byCountry.set(a.from.country, c);
@@ -227,9 +139,6 @@ function summarize(list: Attempt[]) {
     topCountry: top ? `Most from ${top[0]} (${top[1].n})` : null,
   };
 }
-
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const formatTime = (at: number) => timeFormat.format(at);
 
 const styles = stylex.create({
   globeCard: {
@@ -264,50 +173,28 @@ const styles = stylex.create({
     height: '3px',
     borderRadius: radii.full,
   },
+  // As many columns as fit at 140px or more: two on phones, five on wide screens.
   stats: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))',
     gap: space.sm,
   },
-  statValue: {
-    fontSize: fontSizes.xxl,
-    lineHeight: 1.2,
-  },
-  log: {
-    display: 'flex',
-    flexDirection: 'column',
-    listStyle: 'none',
-  },
-  row: {
-    display: 'grid',
-    gridTemplateColumns: { default: '1fr auto', [media.md]: '72px 1.4fr 1fr 1.6fr' },
-    alignItems: 'center',
-    columnGap: space.md,
-    rowGap: space.xs,
-    paddingBlock: space.sm,
-    borderTopWidth: { default: '1px', ':first-child': 0 },
-    borderTopStyle: 'solid',
-    borderTopColor: colors.border,
-  },
-  time: {
-    display: { default: 'none', [media.md]: 'block' },
-  },
-  who: {
-    display: 'flex',
-    flexDirection: 'column',
+  stat: {
+    padding: { default: space.md, [media.sm]: space.lg },
     minWidth: 0,
   },
-  what: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: { default: 'flex-end', [media.md]: 'flex-start' },
+  // Scales with the screen and never wraps.
+  statValue: {
+    fontSize: 'clamp(1.25rem, 1rem + 0.8vw, 1.5rem)',
+    lineHeight: 1.2,
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
   },
-  result: {
-    gridColumn: { default: '1 / -1', [media.md]: 'auto' },
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: space.xs,
+  seeAll: {
+    fontSize: fontSizes.sm,
+    color: colors.textSecondary,
+    textDecorationLine: { default: 'none', ':hover': 'underline' },
+    textUnderlineOffset: '3px',
   },
 });
 

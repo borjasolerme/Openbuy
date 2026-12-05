@@ -193,22 +193,26 @@ describe('rules, mandates and rate limit', () => {
     expect(summary(fourth)).toBe('403 monthly_limit');
   });
 
-  it('calls the risk hook only for grey cases, and never lets it decide', async () => {
+  it('asks the reviewer only about unclear cases, and in advise mode never lets it decide', async () => {
     const agent = await createTestAgent();
-    const seen: number[] = [];
+    const seen: string[] = [];
     const openbuy = createOpenbuy({
       merchant: 'Demo store',
       trustedAgents: [agent.trusted({ keys: true })],
-      risk: ({ intent }) => {
-        seen.push(intent.amount ?? 0);
-        return { score: 0.99, note: 'looks risky' };
+      review: {
+        mode: 'advise',
+        reviewer: (signals) => {
+          seen.push(signals.purchase.amount);
+          return { model: 'test-model', risk: 0.98 };
+        },
       },
     });
     expect(summary(await openbuy.evaluate(await agent.sign(checkout()), { amount: 10_000 }))).toBe('allow');
+    expect(summary(await openbuy.evaluate(await agent.sign(checkout()), { amount: 90_000 }))).toBe('403 over_limit');
     const grey = await openbuy.evaluate(await agent.sign(checkout()), { amount: 40_000 });
     expect(summary(grey)).toBe('needs_approval');
-    expect(grey.risk).toEqual({ score: 0.99, note: 'looks risky' });
-    expect(seen).toEqual([40_000]);
+    expect(grey.review).toMatchObject({ mode: 'advise', model: 'test-model', verdict: 'refuse', applied: false });
+    expect(seen).toEqual(['400.00 EUR']);
   });
 
   it('requires the amount at checkout and validates the rules', async () => {

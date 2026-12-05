@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { afterLoginPath } from './useRedirect';
 import * as stylex from '@stylexjs/stylex';
 import { Button, Card, Stack, Text } from '@/components/ui';
 import { DEMO_ACCOUNT, logIn } from '@/lib/auth';
@@ -33,7 +34,7 @@ export function DemoAccount() {
           onClick={async () => {
             setPending(true);
             await logIn(DEMO_ACCOUNT);
-            router.push('/dashboard');
+            router.push(afterLoginPath());
           }}
         >
           {pending ? 'Please wait…' : 'Log in with the demo account'}

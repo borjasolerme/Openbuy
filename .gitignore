@@ -11,3 +11,4 @@ next-env.d.ts
 # Local demo data and keys (JSON store, agent and receipt signing keys)
 .data/
 .keys/
+.playwright-mcp

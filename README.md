@@ -1,10 +1,143 @@
 # Openbuy
 
-Openbuy lets AI agents pay in a store on a person's behalf, within limits that
-person set, and keeps proof of every purchase.
+![Openbuy dashboard: every purchase AI agents attempt in your store, live on a globe](docs/assets/dashboard.jpg)
 
-The diagram's colors show who does each step:
-🟨 person (phone) · 🟪 AI agent · 🟦 store + Openbuy · 🟩 OBP bank or Stripe test · 🟧 dashboard (`localhost:3000`).
+**Let AI agents buy in your store, within limits you set, with proof of every purchase.**
+Install one SDK on your checkout. It checks **which agent is buying**, decides **pay, ask the
+person, or block** from the guardrails you set in a dashboard, and signs **a receipt for every
+payment** that you can hand to your bank or Stripe if a charge is ever disputed.
+
+**One SDK for every agent protocol.** Web Bot Auth, Visa's Trusted Agent Protocol, Mastercard
+Agent Pay, ACP, AP2 and UCP each answer one part of the question. Openbuy reads all of them into
+one decision, so you write your rules once.
+
+**Your money never goes through us.** You charge with your own provider (your bank, Stripe), and
+the person approves with their own bank. Openbuy only decides, explains and keeps the proof.
+
+## Why it exists
+
+AI agents are starting to check out on people's behalf, and a store has no good answer yet to
+three questions:
+
+- **Is this a real agent, or a scraper pretending to be one?** Agent platforms now sign their
+  requests, but each in its own protocol.
+- **How much should it be allowed to spend without asking?** €28 of coffee is fine. €480 of gift
+  cards bought in a burst is not. Today it is all or nothing.
+- **What do you show the bank when the person says "I never bought that"?** A log line is not
+  evidence. A receipt signed at the moment of purchase is.
+
+Openbuy answers the three on your own server, in one call, before you charge.
+
+## See it
+
+**The person asks their agent to buy.** Over the store's limit for paying at once, the person's
+bank asks them first. Nothing is charged until they say yes.
+
+<p align="center">
+  <img src="docs/assets/agent-approval.jpg" width="49%" alt="The shopping agent asks the person's bank to approve a €340 payment" />
+  <img src="docs/assets/agent-paid.jpg" width="49%" alt="After the approval, the agent confirms the payment with an order reference and a receipt link" />
+</p>
+
+**The person gets a receipt they can use,** not a raw payment id: an order reference to quote to
+the store, and a receipt signed by the store, checked on the page.
+
+<p align="center">
+  <img src="docs/assets/receipt.jpg" width="80%" alt="Receipt page: Volt Electronics, €340, order reference, signature valid" />
+</p>
+
+**The store sees why every decision was made,** and sets its guardrails without a deploy.
+
+<p align="center">
+  <img src="docs/assets/payment-details.jpg" width="50%" alt="Payment details: verified agent, the reason, and every check that ran" />
+</p>
+<p align="center">
+  <img src="docs/assets/guardrails.jpg" width="90%" alt="Guardrails: pay at once up to €300, block above €500, monthly limit €1,000" />
+</p>
+
+**Optional: a decision model for the unclear cases.** Between "pay at once" and "blocked", a
+model can say how likely a purchase is to be abuse, so people are asked less for purchases that
+are plainly fine. It never overrules the guardrails.
+
+<p align="center">
+  <img src="docs/assets/decision-model.jpg" width="50%" alt="Settings: decision model Off, Advise or Decide, answered by Jev through OpenRouter" />
+</p>
+
+Every screenshot is the demo in this repo, with real sandbox payments: Stripe test mode and the
+Open Bank Project sandbox.
+
+## Quickstart
+
+> `@openbuy/merchant` is not on npm yet. Until it is, build it from this repo
+> (`npm run build:sdk`) and depend on `packages/merchant`.
+
+```ts
+import { approvalResponse, createOpenbuy, rejectResponse } from '@openbuy/merchant';
+
+const openbuy = createOpenbuy({
+  merchant: 'Your store',
+  // Your guardrails come from the dashboard, refreshed every minute.
+  account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://your-openbuy-endpoint' },
+  trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
+});
+
+export async function POST(request: Request) {
+  const decision = await openbuy.evaluate(request, { amount: 34_000 }); // your price, in cents
+  if (decision.outcome === 'reject') return rejectResponse(decision); // 401, 403, 422 or 429
+  if (decision.outcome === 'needs_approval') {
+    return approvalResponse(await openbuy.requestApproval(decision)); // 202 while the person decides
+  }
+  // allow: charge with your own provider, then sign the receipt (openbuy.issueReceipt)
+  return Response.json({ status: 'approved' });
+}
+```
+
+It uses only web-standard `Request` and `Response`, so it runs in Next.js, Hono, Bun or Express.
+No account? Pass your guardrails in code with `policy: definePolicy({ … })`. The full reference is
+the [SDK README](packages/merchant/README.md).
+
+## Try the demo
+
+Needs Node.js 22 or later.
+
+```sh
+npm install
+cp .env.example demo/.env.local   # then fill it in (below)
+npm run dev                       # http://localhost:3000
+```
+
+Log in with the demo account (`demo@openbuy.dev` / `openbuy-demo`, also on the login page). Then:
+
+1. Open **`/agent`** and ask the agent to buy something. It has a €1,000 wallet and four stores:
+
+   | Store | Pays with | Over €300 |
+   | ----- | --------- | --------- |
+   | Northwind Books, Green Market | [Open Bank Project](https://apiexplorer-ii-sandbox.openbankproject.com) sandbox transfer | Nothing moves until the person says yes |
+   | Volt Electronics, Trailhead Outdoor | [Stripe](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method) test mode | The card is held, then captured on yes or released on no |
+
+   Try *"Buy coffee beans and a USB-C cable"* (paid at once), *"Buy the noise-cancelling
+   headphones"* (€340: your bank asks you, the code is `123`) and *"Buy the mountain bike"*
+   (€1,200, over the €500 limit: blocked, and the agent explains why).
+2. Open **`/dashboard`** next to it. Every attempt lands on the globe and in Activity, from your
+   real location, and changes color when you answer the bank.
+3. Change a guardrail, ask the agent again, and watch the decision follow.
+
+The keys go in `demo/.env.local`, which git ignores:
+
+| Variable | For | Where to get it |
+| -------- | --- | --------------- |
+| `OPENROUTER_API_KEY` | The agent, and the decision model | [openrouter.ai](https://openrouter.ai/keys) |
+| `STRIPE_SECRET_KEY` | The card stores | Your Stripe sandbox, test mode (`sk_test_…`) |
+| `OBP_CONSUMER_KEY`, `OBP_USERNAME`, `OBP_PASSWORD` | The bank stores | [OBP sandbox portal](https://apisandbox-portal.openbankproject.com/consumers/register), then run `npm run obp:setup -w @openbuy/demo` once |
+
+Other commands: `npm test` (SDK tests), `npm run typecheck`, `npm run lint`, `npm run build`.
+The app's routes and internals are in [demo/README.md](demo/README.md).
+
+---
+
+## How it works
+
+The colors show who does each step:
+🟨 person · 🟪 AI agent · 🟦 store + Openbuy · 🟩 bank or Stripe · 🟧 dashboard.
 
 ```mermaid
 ---
@@ -13,43 +146,43 @@ config:
     wrappingWidth: 600
 ---
 flowchart TB
-    P0["0 · Consent, given once<br/>€300 per purchase<br/>€1,000 per month"]
-    B0["Consent + limits<br/>OBP: vrp-consent-requests<br/>counterparty limits"]
-    A1["AI agent<br/>(ChatGPT, Claude or demo agent)<br/>sends the signed request<br/>(Web Bot Auth, Ed25519)"]
+    G0["The store owner, once<br/>sets the guardrails in the dashboard<br/>≤ €300 pays · €300–500 asks · #gt; €500 blocks"]
+    P0["The person asks their agent to buy<br/>and gives it a budget"]
+    A1["AI agent<br/>sends the signed checkout request"]
 
-    subgraph MW["@openbuy/merchant#nbsp;—#nbsp;5#nbsp;checks#nbsp;on#nbsp;the#nbsp;store's#nbsp;server#nbsp;(1‑4#nbsp;deterministic)"]
+    subgraph MW["@openbuy/merchant#nbsp;—#nbsp;5#nbsp;checks#nbsp;on#nbsp;the#nbsp;store's#nbsp;server"]
         direction LR
-        C1["1 · Rate limit<br/>#gt;5 attempts in 10 s<br/>→ 429 + block"]
-        C2["2 · Who are you?<br/>Web Bot Auth sig.<br/>unsigned → ask OK<br/>(details below ↓)"]
-        C3["3 · Stage<br/>/products → browse<br/>/cart → cart<br/>/checkout → pay"]
-        C4["4 · Rules<br/>≤ €300 → pay<br/>€300–500 → needs OK<br/>#gt; €500 → block"]
-        C5["5 · Risk (Jev)<br/>grey cases only<br/>never decides on its own"]
+        C1["1 · Rate limit"]
+        C2["2 · Who are you?<br/>signature"]
+        C3["3 · Stage<br/>browse · cart · pay"]
+        C4["4 · Rules<br/>pay · ask · block"]
+        C5["5 · Review<br/>optional model"]
     end
 
     D{"Result?"}
-    B1["Payment order<br/>OBP: transaction-request (COUNTERPARTY)<br/>Stripe: PaymentIntent<br/>capture_method: manual"]
-    P1["/bank page on the phone<br/>«Pay €340 to Demo store?»<br/>[ Yes ]   [ No ]"]
-    B3["Payment done<br/>(Stripe: capture)<br/>→ webhook to the store"]
-    R6["6 · Signed receipt (JSON)<br/>agent · key used · mandate<br/>rules version · who gave the OK<br/>price shown and charged<br/>IP hash → Visa CE 3.0 evidence"]
-    A401["Response to the agent<br/>401 · fake or expired signature<br/>(catalogue and cart stay open)"]
-    A2["Response to the agent<br/>200 + receipt id<br/>402 if they say No or<br/>don't answer in 10 min"]
-    Q1["Log of every attempt<br/>agent · amount · result · reason<br/>blocked ones with the reason<br/>3D globe with arcs"]
-    Q2["Dispute (charge.dispute.created)<br/>Openbuy uploads receipt + signature<br/>+ 3D Secure proof to Stripe<br/>JSON export of the evidence"]
+    B1["The store charges<br/>with its own provider<br/>(bank transfer, Stripe)"]
+    P1["The person's bank asks<br/>«Pay €340 to Volt Electronics?»"]
+    X1["No, or no answer in 10 min<br/>nothing is charged"]
+    R6["Signed receipt<br/>agent · key · rules version<br/>who approved · price · payment reference"]
+    A2["To the agent: paid<br/>order reference + receipt link"]
+    A401["To the agent: refused<br/>+ what to tell the person"]
+    Q1["Dashboard, live<br/>every attempt and why"]
+    Q2["If a charge is disputed<br/>the store downloads the evidence (JSON)<br/>and submits it to Stripe or its bank"]
 
-    P0 -->|"once"| B0
-    A1 -->|"POST /checkout<br/>€340, signed"| MW
+    G0 -.->|"read every minute,<br/>no deploy"| MW
+    P0 --> A1
+    A1 -->|"POST /checkout €340"| MW
     C1 --> C2 --> C3 --> C4 --> C5
     MW --> D
-    D -->|"≤ €300 pays at once<br/>€300–500 with OK"| B1
-    D -->|"403 / 429 · blocked<br/>(#gt; €500, too many attempts)"| Q1
-    B1 -->|"above threshold: INITIATED<br/>+ challenge (Stripe: 3DS)"| P1
-    P1 -->|"Yes + code<br/>(sandbox: 123)"| B1
-    B1 -->|"COMPLETED"| B3
-    B3 -->|"webhook"| R6
-    R6 --> A2
-    R6 -->|"saves everything"| Q1
-    R6 -->|"if a dispute arrives"| Q2
-    D -->|"fake or expired signature"| A401
+    D -->|"allowed"| B1
+    D -->|"needs OK"| P1
+    D -->|"refused"| A401
+    P1 -->|"Yes + code"| B1
+    P1 -->|"No"| X1
+    X1 --> A401
+    B1 --> R6 --> A2
+    D -->|"every decision"| Q1
+    Q1 -->|"Download JSON"| Q2
 
     classDef person fill:#ffec99,stroke:#1e1e1e,color:#1e1e1e
     classDef agent fill:#d0bfff,stroke:#1e1e1e,color:#1e1e1e
@@ -60,406 +193,132 @@ flowchart TB
     class P0,P1 person
     class A1,A2,A401 agent
     class C1,C2,C3,C4,C5,R6 store
-    class B0,B1,B3 bank
-    class Q1,Q2 dash
+    class B1,X1 bank
+    class G0,Q1,Q2 dash
     class D decision
     style MW fill:#e7f5ff,stroke:#1971c2,stroke-dasharray:5 5,color:#1971c2
-    linkStyle 8,16 stroke:#e03131,color:#e03131
-    linkStyle 7,10 stroke:#2f9e44,color:#2f9e44
-    linkStyle 9 stroke:#e8590c,color:#e8590c
 ```
 
-## How it works
+One call, `openbuy.evaluate(request, { amount })`, reads the request into one model whatever
+protocol the agent speaks, runs five checks, and returns `allow`, `needs_approval` or `reject`
+with the reason and what every check found:
 
-Openbuy lets an AI agent (ChatGPT, Claude or a demo agent) pay in a store on a
-person's behalf, within limits that person set, and keeps proof of every purchase.
-Five actors take part: the person's phone, the AI agent, the store running
-Openbuy, the bank (OBP) or Stripe, and the dashboard.
+| # | Check | What it does |
+| - | ----- | ------------ |
+| 1 | Rate limit | More than 5 attempts in 10 s: `429`, and the client is blocked for a minute |
+| 2 | Who are you? | Verifies the agent's signature. Fake or expired: `401`. None: an "unknown agent", with lower limits, and the person is always asked |
+| 3 | Stage | Browsing, cart or paying. A signature made for browsing cannot pay |
+| 4 | Rules | Pay at once, ask the person, or block, from your guardrails and any mandate the person signed (a mandate can only make limits stricter) |
+| 5 | Review | Optional. A decision model looks only at the purchases rule 4 would send to the person |
 
-1. **Consent, given once.** The person sets the limits: €300 per purchase and
-   €1,000 per month. They are registered with the bank as a consent.
-2. **The agent checks out.** It sends `POST /checkout` (for example €340),
-   signed with Web Bot Auth (Ed25519).
-3. **`@openbuy/merchant` runs 5 checks** on the store's server. Checks 1 to 4
-   are deterministic.
-   1. **Rate limit:** more than 5 attempts in 10 s → `429` and blocked.
-   2. **Who are you?** Verifies the Web Bot Auth signature (see below).
-   3. **Stage:** `/products` is browsing, `/cart` is the cart, `/checkout` is paying.
-   4. **Rules:** ≤ €300 pays, €300–500 needs the person's OK, > €500 is blocked.
-   5. **Risk (Jev):** only for grey cases, and it never decides on its own.
-4. **Result.**
-   - Fake or expired signature → `401` (the catalogue and cart stay open).
-   - Too expensive or too many attempts → `403` / `429`, logged with the reason.
-   - Allowed → a payment order goes to the bank (OBP `transaction-request`)
-     or Stripe (`PaymentIntent` with `capture_method: manual`).
-5. **The person's OK.** Above the threshold, the bank puts the payment in
-   `INITIATED` and asks for a challenge (Stripe: 3D Secure). The person sees
-   «Pay €340 to Demo store?» on the `/bank` page of their phone. Yes plus the
-   code (sandbox: `123`) completes it. Openbuy never sees the phone or the code.
-6. **Signed receipt.** When the payment is done, a webhook reaches the store and
-   Openbuy writes a signed JSON receipt: agent, key used, mandate, rules version,
-   who gave the OK, price shown and charged, and an IP hash (Visa CE 3.0 evidence).
-   The agent gets `200` and the receipt id, or `402` if the person says No or
-   doesn't answer within 10 minutes.
-7. **Dashboard** (`localhost:3000`). Logs every attempt (agent, amount, result,
-   reason) on a 3D globe with arcs. If a dispute arrives
-   (`charge.dispute.created`), Openbuy uploads the receipt, the signature and the
-   3D Secure proof to Stripe, and exports the evidence as JSON.
+**Checks 1 to 4 are deterministic:** no model and no randomness, so the same purchase always gets
+the same answer. Every case has a row in the SDK's [case table](packages/merchant/README.md#every-case)
+and a test.
 
-### How the signature arrives
+**The SDK never moves money and never talks to the person.** The store charges with its own
+provider and asks the person its own way (a bank challenge, 3-D Secure). The SDK keeps the
+approval's state, counts the spend and signs the receipt.
 
-No control over ChatGPT or Claude needed: their platform signs, Openbuy only verifies.
+**Disputes are handled by the store, by hand.** From any payment in the dashboard the store
+downloads one JSON file, with the signed receipt, the public key that verifies it, and everything
+logged for that purchase, and submits it to Stripe or its bank itself.
 
-```mermaid
----
-config:
-  flowchart:
-    wrappingWidth: 600
----
-flowchart LR
-    S1["1 · The agent's platform<br/>(OpenAI for ChatGPT)<br/>holds its own private Ed25519 key<br/>we never touch it"]
-    S2["2 · Publishes the public key<br/>chatgpt.com/.well-known/<br/>http-message-signatures-directory"]
-    S3["3 · Every request carries 3 headers<br/>Signature-Agent: chatgpt.com (who signs)<br/>Signature-Input: what is signed<br/>Signature: the signature"]
-    S4["4 · @openbuy/merchant (check 2)<br/>reads Signature-Agent<br/>fetches its directory (cached 1 h)<br/>verifies the signature with that key"]
-    O1["Valid signature<br/>→ verified agent<br/>the mandate applies (€300 / €1,000)"]
-    O2["Fake or expired signature → 401"]
-    O3["No signature (e.g. Claude today)<br/>→ «unknown agent», not blocked<br/>lower limits<br/>+ always asks the person for OK"]
-    DM["<b>In the demo (localhost)</b><br/>ChatGPT can't reach localhost and we can't pick its keys.<br/>demo/agent plays OpenAI's role:<br/>it creates its own keys, publishes its own directory<br/>and signs every request the way ChatGPT does.<br/>The store uses the same verification code:<br/>with the public URL (14:15) a real ChatGPT agent<br/>goes through the same check, no code change."]
+### What the agent is told
 
-    S1 -->|"publishes"| S2
-    S1 -->|"signs"| S3
-    S3 -->|"POST /checkout"| S4
-    S4 -.->|"fetches the public key"| S2
-    S4 --> O1
-    S4 --> O2
-    S4 --> O3
-    O3 ~~~ DM
+A status code is not enough for an agent to explain a refusal. Every response the SDK builds
+carries `guidance`: a sentence to show the person, what to do next, and whether retrying can work.
 
-    classDef default fill:#ffffff,stroke:#1e1e1e,color:#1e1e1e
-    classDef openbuy fill:#e7f5ff,stroke:#1971c2,color:#1e1e1e
-    classDef ok fill:#d3f9d8,stroke:#2f9e44,color:#1e1e1e
-    classDef bad fill:#ffe3e3,stroke:#e03131,color:#1e1e1e
-    classDef warn fill:#fff4e6,stroke:#e8590c,color:#1e1e1e
-    classDef note fill:#e9ecef,stroke:#868e96,color:#1e1e1e
-    class DM note
-    class S4 openbuy
-    class O1 ok
-    class O2 bad
-    class O3 warn
-    linkStyle 4 stroke:#2f9e44
-    linkStyle 5 stroke:#e03131
-    linkStyle 6 stroke:#e8590c
-```
-
-- The agent's platform (OpenAI for ChatGPT) keeps its own private Ed25519 key and
-  publishes the public key at
-  `chatgpt.com/.well-known/http-message-signatures-directory`.
-- Every request carries three headers: `Signature-Agent` (who signs),
-  `Signature-Input` (what is signed) and `Signature`.
-- Check 2 reads `Signature-Agent`, fetches that directory (cached for 1 hour) and
-  verifies the signature with its key:
-  - valid → verified agent, and the mandate applies (€300 / €1,000);
-  - fake or expired → `401`;
-  - no signature (Claude today) → "unknown agent": not blocked, but lower limits,
-    and the person is always asked for OK.
-
-In the demo (localhost), ChatGPT can't reach localhost and we can't pick its keys.
-`demo/agent` plays OpenAI's role: it creates its own keys, publishes its own
-directory and signs every request the way ChatGPT does. The store uses the same
-verification code: with the public URL (14:15) a real ChatGPT agent goes through
-the same check, no code change.
-
-### Where the code goes
-
-Code (Openbuy repo):
-
-| Path                | What it is                                                                          |
-| ------------------- | ----------------------------------------------------------------------------------- |
-| `packages/merchant` | npm SDK the store installs: 5 checks + receipt                                      |
-| `demo/agent`        | fake agent that signs like ChatGPT (demo only, not a package)                       |
-| `demo/`             | demo store + `/bank` on the phone + dashboard with 3D globe (no DB: JSON or memory) |
-
-The SDK's checks, signature verification, approvals and receipts are implemented
-and tested (see [The SDK](#the-sdk)), and the demo runs the whole flow with a
-simulated payment. Real payments (OBP, Stripe) and signing in the Mastra agent
-are still TODO: see [Status](#status).
-
-### Demo notes
-
-- OBP's threshold is ~€1,000: the €300 rule is enforced by Openbuy (say so if asked).
-- Openbuy never sees the phone or the code: the bank asks for the OK.
-- If a step doesn't work within 20 min → simulate it and move on. Code freeze at 15:15.
-
-## How a company starts
-
-1. **Sign up** on the Openbuy dashboard. That creates an account with an API key.
-2. **Install the SDK** in the store's server: `npm install @openbuy/merchant`.
-3. **Connect it** with the key from the dashboard's SDK tab:
-
-   ```ts
-   import { createOpenbuy } from '@openbuy/merchant';
-
-   export const openbuy = createOpenbuy({
-     merchant: 'Your store',
-     account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://your-openbuy-endpoint' },
-   });
-   ```
-
-4. **Call it in the checkout:** `openbuy.evaluate(request, { amount })`, and act
-   on the answer (see below).
-
-From then on, the company manages everything in the dashboard. The guardrails
-it saves there apply to its store within a minute, with no deploy and no new
-SDK version, and every decision its store makes shows up in the dashboard's
-Activity. If Openbuy can't be reached, the store keeps applying the last
-guardrails it received, so Openbuy is never in the way of a checkout.
-
-```mermaid
-flowchart LR
-    D["Openbuy dashboard<br/>account + API key<br/>guardrails, activity"]
-    S["Company's server<br/>@openbuy/merchant"]
-    A["AI agent"]
-    A -->|"checkout request"| S
-    S -->|"reads guardrails (cached, every minute)"| D
-    S -->|"reports each decision"| D
-    S -->|"allow · ask the person · reject"| A
-```
-
-## The SDK
-
-[`@openbuy/merchant`](packages/merchant/README.md) is what a store installs. It
-runs on the store's server and answers, for every request: allow it, ask the
-person, or reject it.
-
-The store sets its rules in code, in one policy:
-
-```ts
-import { approvalResponse, createOpenbuy, definePolicy, money, rejectResponse } from '@openbuy/merchant';
-
-const openbuy = createOpenbuy({
-  merchant: 'Demo store',
-  trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
-  policy: definePolicy({
-    verified: {
-      autoApproveMax: money(300), // up to €300: pay at once
-      blockAbove: money(500), // above €500: blocked. In between: ask the person
-      monthlyLimit: money(1000),
-    },
-    unknown: 'block', // or lower limits for agents that don't sign
-  }),
-});
-
-export async function POST(request: Request) {
-  const decision = await openbuy.evaluate(request, { amount: 34_000 }); // your price, in cents
-  if (decision.outcome === 'reject') return rejectResponse(decision); // 401, 403, 422 or 429
-  if (decision.outcome === 'needs_approval') {
-    return approvalResponse(await openbuy.requestApproval(decision)); // 202; 402 if the person says No
+```json
+{
+  "error": { "code": "over_limit", "message": "650.00 EUR is above the 500.00 EUR limit" },
+  "guidance": {
+    "message": "The store does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.",
+    "action": "ask_person",
+    "next": "Tell the person. They can buy it themselves on the store’s site, or pick something else.",
+    "can_retry": false
   }
-  return Response.json({ status: 'approved' });
 }
 ```
 
-**Decisions are deterministic.** A decision depends only on the policy, the
-request and what was already spent: no model and no randomness, so the same
-purchase always gets the same answer. The risk hook is advisory and can never
-allow or block. Every case in the diagram has a row in the SDK's
-[case table](packages/merchant/README.md#every-case) and a test.
+After a payment the agent gets a `confirmation` instead of a raw payment id: an order reference
+(`OB-395B-92DB`) the person can quote for delivery, a return or a refund, the amount, how it was
+paid, who approved it, and a link to the receipt.
 
-**Guardrails can be changed without a deploy.** Every guardrail can be changed,
-added or removed in the dashboard, which saves them to the account; stores
-using the account's key pick them up at their next refresh. A store that
-prefers to keep its guardrails in its repository can pass them as `policy`
-instead, without connecting an account (see the SDK README).
+### Review: an optional decision model
+
+Between "pay at once" and "blocked" is a band where the person is asked: with the default
+guardrails, €300 to €500. A store can put a decision model on that band. It uses
+**[Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev)**, TypeSafe's
+"System One" model, through [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions).
+Jev writes no text: given the facts of the checkout, it returns the probability that they show
+signs of abuse, fraud or a mistake.
+
+```mermaid
+flowchart LR
+    R["Check 4 · Rules"]
+    R -->|"clearly fine"| OK["pay"]
+    R -->|"over a limit"| NO["refuse"]
+    R -->|"unclear"| M["Check 5 · Review<br/>chance of abuse?"]
+    M -->|"10% or less, and the<br/>amount was the only doubt"| OK
+    M -->|"90% or more"| NO
+    M -->|"anything between,<br/>or no answer in time"| ASK["ask the person"]
+```
+
+- **Three modes, in Settings.** *Off* (the default), *Advise* (the answer is shown on each payment,
+  nothing changes) and *Decide*. The store needs no model key and no code change.
+- **The model reads, the store decides.** Fixed thresholds in the SDK turn the probability into
+  a verdict. The model can never change what the rules allowed or blocked (it is not even called),
+  raise a limit, or approve an agent that sent no signature. If it is slow or fails, the person
+  is asked.
+- **It never sees** a name, an email, an IP address or a payment credential.
+
+What `typesafe/jev-1.14` answered on hand-written checkouts in the grey band:
+
+| Checkout | Chance of abuse | With *Decide* |
+| -------- | --------------- | ------------- |
+| €340 headphones, nothing spent yet | 5% | paid without asking |
+| €420 tent, €150 spent this month | 6% | paid without asking |
+| €480 of gift cards ×12, €480 already spent today | 80% | the person is asked |
+| €499 with no description, third purchase today | 93% | refused |
+
+A handful of cases, not an evaluation: run *Advise* on your own traffic before *Decide*. Details
+in the [SDK README](packages/merchant/README.md#review-a-decision-model-for-the-unclear-cases).
 
 ### Protocols
 
-The SDK supports five agent protocols. They answer different questions, so they
-combine instead of competing, and the SDK translates each into one model that
-the checks read.
+The protocols answer different questions, so they combine instead of competing: one says who the
+agent is, another what the person authorized, another how the checkout is done.
 
-| Protocol | By | What it answers | In the SDK |
-| -------- | -- | --------------- | ---------- |
-| [**Web Bot Auth**](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) | Cloudflare, proposed as an IETF standard | Who is the agent? It signs each request with its own key, and the store checks it against the public key the agent's company publishes | Signature verified, following the IETF draft |
-| [**Trusted Agent Protocol**](https://developer.visa.com/capabilities/trusted-agent-protocol) | Visa, with Cloudflare | Who is the agent, which customer is it acting for, and is it browsing or paying? | Signature verified; body objects bound by nonce and key |
-| [**Agent Pay**](https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/) | Mastercard | Who is the agent, and which card token does it pay with? | Signature verified |
-| [**ACP**](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol) (Agentic Commerce Protocol) | OpenAI and Stripe | How the checkout is done, and the payment token | `API-Version` and `Idempotency-Key` enforced, ACP error shape, token read; allowance as a mandate |
-| [**AP2**](https://ap2-protocol.org/ap2/specification/) (Agent Payments Protocol) | Google | Signed mandates: what the person authorized, and for how much | Mandates read and applied; signatures not verified yet |
+| Protocol | By | Answers | In the SDK |
+| -------- | -- | ------- | ---------- |
+| [Web Bot Auth](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) | Cloudflare, [IETF draft](https://datatracker.ietf.org/wg/webbotauth/documents/) | Who is the agent? | Signature verified, key from the agent's directory |
+| [Trusted Agent Protocol](https://developer.visa.com/capabilities/trusted-agent-protocol) | Visa | Who is the agent, browsing or paying? | Signature verified; body objects bound to it by nonce and key |
+| [Agent Pay](https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/) | Mastercard | Who is the agent, which card token? | Signature verified, with a looser profile than Mastercard's guide |
+| [ACP](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol) | OpenAI, Stripe | How is the checkout done, what pays? | Version and idempotency enforced, ACP's error shape, token passed through |
+| [AP2](https://ap2-protocol.org/ap2/specification/) | Google | What did the person authorize? | Mandates applied as limits. Mandate chains from listed issuers are verified (signatures, delegation, binding hashes), checked against chains made by AP2's reference SDK |
+| [UCP](https://ucp.dev/specification/signatures/) | Google and partners | How is the checkout done, across platforms? | Checkout path read, AP2 mandates applied, request signatures verified with the key from the agent's UCP profile |
 
-Three of them (Web Bot Auth, Visa, Mastercard) are the same standard,
-[RFC 9421](https://www.rfc-editor.org/rfc/rfc9421.html), with different
-parameters, so one verifier handles all three and picks its rules from the
-signature's `tag`. A mandate can only make the store's limits stricter: the
-effective limit is the minimum of the store's policy and every mandate present.
-
-What the SDK follows from each protocol, and what it doesn't yet, is kept in
-one place: the SDK's `PROTOCOLS` export, shown in the dashboard's SDK tab. More
-links for each protocol are in the
-[SDK README](packages/merchant/README.md#protocols), which is also the full
-reference: the policy, every case, approvals, receipts, the debugging trace,
-the test agent, and the known gaps.
-
-## Getting started
-
-Needs Node.js 22 or later. This is an npm workspace with three packages:
-`packages/merchant`, `demo` and `demo/agent`.
-
-```sh
-npm install
-npm run dev         # builds the SDK, then the demo app on http://localhost:3000
-npm run dev:sdk     # rebuild the SDK on every change (run next to `npm run dev`)
-npm test            # SDK tests
-npm run build       # production build of the SDK and the demo app
-npm run lint        # ESLint (Next.js rules + @stylexjs/eslint-plugin)
-npm run typecheck   # all workspaces
-```
-
-**Try it:** open http://localhost:3000 and log in with the demo account
-(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), or sign up
-to get a fresh account. The dashboard has five tabs:
-
-1. **Globe:** a 3D globe of the store's transactions, with a live log. Every
-   checkout your stores report through the SDK lands on it. The demo store
-   also shows simulated traffic, decided by the SDK's own rules.
-2. **Try it:** a small demo store connected to your account with the SDK, as a
-   company's store would be. Press "Buy signed" on each product: with the
-   default guardrails the €120 keyboard pays at once, the €340 headphones need
-   the person's OK, and the €650 camera is blocked.
-3. **Activity:** answer «Pay €340.00 to Demo store?» with Yes and the code
-   `123`, or with No. Below is every attempt your stores reported.
-4. **Guardrails:** change, add or remove your guardrails and save them. Buy
-   again in "Try it" a couple of seconds later and the decision follows them.
-5. **SDK:** your API key and the code to connect your own store.
-
-The payment is simulated: no bank or card is involved yet. The demo app's
-routes are listed in [demo/README.md](demo/README.md#routes).
-
-Run the agent (needs `ANTHROPIC_API_KEY` and the demo app running):
-
-```sh
-npm run agent -- "Buy the mechanical keyboard"
-```
-
-The agent uses `anthropic/claude-opus-5-5` by default. Set `OPENBUY_AGENT_MODEL`
-to use another [Mastra model](https://mastra.ai/models) and `STORE_URL` to point
-at another store. Its requests are not signed yet, so the store treats it as an
-unknown agent.
-
-## Structure
-
-```
-packages/merchant/              @openbuy/merchant, the SDK the store installs
-  src/index.ts                  public API
-  src/model.ts                  unified model: AgentIdentity, Mandate, CheckoutIntent, PaymentCredential, Decision
-  src/policy.ts                 definePolicy() and the pure decideCheckout()
-  src/openbuy.ts                createOpenbuy(): the checks, in order
-  src/approvals.ts              asking the person: pending, approved, declined, expired
-  src/remote.ts                 the account link: guardrails from the dashboard, decisions reported to it
-  src/signatures/               RFC 9421 verifier, tag profiles, Signature-Agent parser, key directory
-  src/protocols/                adapters (AP2, ACP, UCP, Visa TAP) and the protocol catalog with links
-  src/receipt.ts                signed receipts (Ed25519) and dispute evidence
-  src/store.ts                  OpenbuyStore interface + in-memory store
-  src/debug.ts                  explainDecision()
-  src/testing.ts                @openbuy/merchant/testing: a signing test agent
-  test/                         the 7 end-to-end scenarios, every policy case, protocols
-demo/                           Next.js app: public site, demo store, bank page, dashboard
-  src/app/page.tsx              homepage
-  src/app/(auth)/               login, signup
-  src/app/(app)/dashboard/      the product: one page with Globe, Activity, Guardrails, Try it and SDK tabs
-  src/app/(app)/design-system/  design system showcase, served in development only
-  src/app/api/v1/               platform API: accounts, policy, events (what the SDK talks to)
-  src/app/api/demo-store/       the demo store, one per account: products, checkout, approvals, receipts
-  src/app/api/stores/           the globe's attempt log (GET) and live stream (Server-Sent Events)
-  src/components/dashboard/     the dashboard's tabs: StoreDashboard and Globe (three.js), guardrails editor, …
-  src/lib/platform.ts           accounts, API keys, guardrails and events (a JSON file, for the demo)
-  src/lib/openbuy.ts            the demo store's SDK client, connected to an account
-  src/lib/checkout.ts           the store's checkout: run the SDK, then pay, ask or refuse
-  src/lib/attempts.server.ts    the globe's in-memory attempt log and its simulator
-  public/globe/                 countries.png + countries.json for the globe (built by scripts/build-globe-map.mjs)
-  src/styles/, src/components/  design system (see demo/README.md)
-demo/agent/                     demo AI agent built with Mastra
-  src/agent.ts                  agent + tools (list-products, checkout, check-approval); signing TODO
-  src/cli.ts                    npm run agent -- "<what to buy>"
-```
-
-The SDK uses only web-standard `Request` and `Response`, so it isn't tied to
-Next.js: the same code can run in Hono, Bun or Express.
-
-## Dashboard globe
-
-The dashboard's Globe tab shows every attempt on the signed-in person's store on a 3D globe
-(three.js), with an arc from where the agent's request came from to the store,
-colored by result (paid, needs OK, blocked, rejected), plus 24-hour totals and
-the latest attempts. It updates live over Server-Sent Events.
-
-How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
-
-- **Three layers:** a semi-transparent ocean sphere with a fresnel rim and a
-  halo, twinkling land dots, and animated arcs with landing rings.
-- **Dot placement:** a Fibonacci (sunflower) spiral via `setFromSphericalCoords`,
-  so dots don't bunch up at the poles.
-- **Country mapping:** `public/globe/countries.png` encodes a country id in each
-  land pixel (`id = R * 256 + G`, `B = 255` marks land). The scene reads it with
-  `getImageData`, tags every dot with its country, and animates countries as a
-  group: those with attempts glow, and pulse when a new one arrives.
-- **Performance:** renders with `setAnimationLoop` only while the globe is on
-  screen and the tab is visible, antialias off and pixel ratio capped at 2,
-  resizes batched per frame. three.js loads in its own chunk, only on the
-  dashboard. Reduced motion turns off rotation and arc animation.
-- **Theme:** colors come from design tokens (read from hidden swatches), so the
-  globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
-
-**Data.** There's no database yet: attempts live in memory in the server
-process (`attempts.server.ts`) and reset on restart. The demo account runs the
-demo store, which also shows **simulated** attempts (labelled "Simulated data")
-from a generator decided by the SDK's own `decideCheckout` with the default
-guardrails, running only while someone watches. Other accounts start empty.
-
-**Real attempts come from the SDK.** Every checkout decision a store reports
-(`POST /api/v1/events`) is also put on that account's globe (`recordOnGlobe` in
-`lib/globe-events.ts`), with what was bought (`evaluate`'s `description`) and
-where the request came from (`evaluate`'s `location`). The demo store reads
-the location from the CDN's geolocation headers (Vercel's `x-vercel-ip-*` or
-Cloudflare's `cf-ip*`); on localhost there are none, so the "Try it" agent
-sends a city of its own. A report without a location is drawn from the
-store's own city. The store API doesn't check who is asking
-(demo auth is client-side), so a real backend must authorize it.
-
-To regenerate the country map (Natural Earth, public domain):
-
-```sh
-cd demo
-curl -sLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson
-node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
-```
-
-## Design system
-
-The demo app is styled only with [StyleX](https://stylexjs.com), in a light and
-a dark theme. The base is **Grok Bot**
-([grok.com/product/bot](https://grok.com/product/bot)), measured from its
-computed styles, with **ElevenLabs'** grainy mesh gradients as an accent. The
-tokens, components, theming and StyleX rules are documented in
-[demo/README.md](demo/README.md). The showcase page, `/design-system`, is for
-developers: it is served by `npm run dev` only, and is a 404 in a production
-build.
+Signatures can use Ed25519, ECDSA P-256 and P-384, or RSA keys. What the SDK does not cover yet
+is in its [known gaps](packages/merchant/README.md#known-gaps).
 
 ## Status
 
 | Part | State |
 | ---- | ----- |
-| SDK: policy and checks (`openbuy.evaluate`) | Done, tested |
-| SDK: account link (guardrails from the dashboard, decisions reported) | Done, tested |
-| SDK: guardrails changed while running, generated policy code | Done, tested |
-| SDK: Web Bot Auth, Visa TAP, Mastercard | Signatures verified (Ed25519); see the SDK's known gaps |
-| SDK: ACP | `API-Version`, `Idempotency-Key` and error shape enforced; no order webhooks |
-| SDK: AP2 mandates | Read and applied; signatures not verified yet |
-| SDK: approvals (Yes, No, no answer in 10 min) | Done, tested |
-| SDK: signed receipt and dispute evidence | Done, tested |
+| SDK: the five checks, approvals, guidance, confirmation, signed receipts | Done, tested |
+| SDK: guardrails from the dashboard, changed without a deploy | Done, tested |
+| SDK: Web Bot Auth, Visa TAP, Mastercard (Ed25519) | Done, tested against our own signing agent |
+| SDK: ECDSA and RSA keys, UCP signatures, AP2 chain verification | Implemented; their tests are being added |
+| SDK: decision model (Jev) | Done, tested. Thresholds set from a handful of checkouts, not an evaluation |
+| SDK with live agent traffic | Not yet: no real ChatGPT, Visa or Mastercard request has gone through it |
 | SDK on npm | Not published |
-| Dashboard: activity, guardrails editor, try it, SDK guide | Working, with a simulated payment |
-| Dashboard: 3D globe with a live log | Working: fed by the SDK's reports, plus simulated traffic for the demo store |
-| Accounts and API keys | Working for the demo: accounts in a JSON file, keyed by the email of a client-side login |
-| Dashboard access | Client-side demo login only; the account API checks the key, the demo-store routes check nothing |
-| Payments (OBP, Stripe) | TODO |
-| Design system, homepage, login, signup | Done (demo auth + demo account) |
-| Mastra agent | Lists products, checks out and checks the approval; unsigned |
+| Dashboard, agent, payments (OBP sandbox, Stripe test mode) | Working, for the demo |
+| Accounts and login | Demo only: accounts in a JSON file, client-side login, no database |
+
+## Repository
+
+| Path | What it is |
+| ---- | ---------- |
+| [`packages/merchant`](packages/merchant/README.md) | `@openbuy/merchant`, the SDK a store installs |
+| [`demo`](demo/README.md) | The Next.js app: dashboard, platform API the SDK reports to, the shopping agent on `/agent` and the stores it buys from |
+| `demo/agent` | A small command-line agent ([Mastra](https://mastra.ai)), unsigned |

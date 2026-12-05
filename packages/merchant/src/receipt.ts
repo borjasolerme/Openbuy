@@ -22,6 +22,8 @@ export interface Receipt {
   issuedAt: string;
   merchant: string;
   attemptId: string;
+  /** What was bought, as the store described it to `evaluate`. */
+  description?: string;
   agent: AgentIdentity;
   /** `policy.version` of the rules that decided. */
   policyVersion: string;
@@ -125,6 +127,7 @@ export async function issueReceipt(
     issuedAt: new Date(now()).toISOString(),
     merchant,
     attemptId: decision.attemptId,
+    ...(decision.intent.description ? { description: decision.intent.description } : {}),
     agent: decision.agent,
     policyVersion: decision.policyVersion,
     limits: decision.limits,
@@ -174,5 +177,83 @@ export function buildDisputeEvidence(signed: SignedReceipt, publicJwk: JsonWebKe
       `On ${receipt.issuedAt}, ${who} bought from ${receipt.merchant}. ` +
       `Price shown ${price(receipt.priceShown)}, charged ${price(receipt.priceCharged)} ` +
       `(${receipt.paymentProvider} ${receipt.paymentRef}). ${approved}`,
+  };
+}
+
+/**
+ * The order reference a person can read out or type: "OB-2C28-F79E", from the
+ * receipt's id. Short enough to quote to the store; the full ids stay on the receipt.
+ */
+export function orderReference(receipt: Pick<Receipt, 'id'>): string {
+  const hex = receipt.id.replace(/^rcpt_/, '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+  return `OB-${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+}
+
+/**
+ * What the store tells the agent after a payment, so the agent can tell the
+ * person what they bought and what they can do with it. A raw payment id
+ * means nothing to a person: this gives them an order reference, the amount,
+ * how it was paid and where the receipt is.
+ */
+export interface PurchaseConfirmation {
+  /** Short order reference to quote to the store (returns, delivery, questions). */
+  reference: string;
+  /** One or two plain sentences the agent can show the person as they are. */
+  message: string;
+  store: string;
+  item?: string;
+  /** Written out, e.g. "35.00 EUR". */
+  amount: string;
+  paid_at: string;
+  /** How it was paid, in words the person knows: "bank transfer", "card". */
+  paid_with?: string;
+  /** Who said yes: the person, or the store's rules without asking. */
+  approved_by: 'person' | 'store rules';
+  /** A page where the person can see and download the receipt. */
+  receipt_url?: string;
+  /** The payment provider's own receipt, when it has one (e.g. Stripe's). */
+  provider_receipt_url?: string;
+  /** The bank's or card processor's id for the payment: what to quote to them in a dispute. */
+  payment_reference: string;
+  /** What the reference and the receipt are for, in one sentence, for the person. */
+  keep: string;
+}
+
+/**
+ * The confirmation for a paid checkout: put it in your response to the agent.
+ *
+ * @example
+ * const receipt = await openbuy.issueReceipt(decision, { priceCharged, paymentRef, paymentProvider: 'stripe' });
+ * return Response.json({
+ *   status: 'approved',
+ *   confirmation: confirmationFor(receipt, { paidWith: 'card', receiptUrl: `https://store.example/receipts/${receipt.receipt.id}` }),
+ * });
+ */
+export function confirmationFor(
+  signed: SignedReceipt,
+  options: { paidWith?: string; receiptUrl?: string; providerReceiptUrl?: string } = {},
+): PurchaseConfirmation {
+  const { receipt } = signed;
+  const reference = orderReference(receipt);
+  const amount = `${(receipt.priceCharged / 100).toFixed(2)} ${receipt.currency}`;
+  const what = receipt.description ? `${receipt.description} for ${amount}` : amount;
+  return {
+    reference,
+    message:
+      `Paid: ${what} at ${receipt.merchant}${options.paidWith ? `, by ${options.paidWith}` : ''}. ` +
+      `The order reference is ${reference}.`,
+    store: receipt.merchant,
+    ...(receipt.description ? { item: receipt.description } : {}),
+    amount,
+    paid_at: receipt.issuedAt,
+    ...(options.paidWith ? { paid_with: options.paidWith } : {}),
+    approved_by: receipt.approval.by === 'person' ? 'person' : 'store rules',
+    ...(options.receiptUrl ? { receipt_url: options.receiptUrl } : {}),
+    ...(options.providerReceiptUrl ? { provider_receipt_url: options.providerReceiptUrl } : {}),
+    payment_reference: receipt.paymentRef,
+    keep:
+      `Quote ${reference} to ${receipt.merchant} for delivery, a return or a refund. ` +
+      'The receipt is signed by the store and is the proof of purchase' +
+      `${options.receiptUrl ? '' : ' (ask the store for it)'}.`,
   };
 }

@@ -1,81 +1,200 @@
+import type { ReactNode } from 'react';
+import Link from 'next/link';
 import * as stylex from '@stylexjs/stylex';
 import { PROTOCOLS } from '@openbuy/merchant';
-import { Button, Container, Heading, Kicker, Lead, Stack, Text } from '@/components/ui';
+import { Button, Container, Heading, Lead, Stack, Text } from '@/components/ui';
 import { SiteHeader } from '@/components/showcase/SiteHeader';
-import { CodeBlock } from '@/components/demo/CodeBlock';
-import { DEMO_ACCOUNT } from '@/lib/auth';
+import { GitHubStar } from '@/components/home/GitHubStar';
+import { InstallCommand } from '@/components/home/InstallCommand';
+import { HeroStage } from '@/components/home/HeroStage';
+import { IdentityPreview, LimitsPreview, ReceiptPreview } from '@/components/home/Previews';
+import { GITHUB_URL } from '@/lib/github';
 import { INSTALL_SNIPPET, SDK_REPO_URL } from '@/lib/sdk-snippets';
-import { colors, space } from '@/styles/tokens.stylex';
+import { colors, fontSizes, media, space } from '@/styles/tokens.stylex';
 
-// Homepage: one hero, nothing else.
+const protocolNames = PROTOCOLS.slice(0, 3).map((protocol) => protocol.name);
+
 export default function HomePage() {
   return (
     <>
-      <SiteHeader />
-      <Container as="main" xstyle={styles.hero}>
-        <Stack gap="xl" align="start">
-          <Kicker label="Openbuy">Payments for AI agents</Kicker>
-          <Heading level={1} size="display">
-            Let AI agents pay.
-            <br />
-            Within your limits.
-          </Heading>
-          <Lead highlight="Your agent shops, the store checks it,">
-            and your bank asks you before anything big.
-          </Lead>
-          <Stack direction="row" gap="xs" wrap>
-            <Button href="/signup">Sign up</Button>
-            <Button href="/login" variant="secondary">
-              Try the demo
+      <SiteHeader
+        actions={
+          <>
+            <span {...stylex.props(styles.headerStar)}>
+              <GitHubStar label="GitHub" variant="ghost" size="sm" />
+            </span>
+            <Button href="/login" variant="ghost" size="sm">
+              Log in
             </Button>
+            <Button href="/signup" variant="secondary">
+              Sign up
+            </Button>
+          </>
+        }
+      />
+
+      <main>
+        <Container as="section" xstyle={styles.hero}>
+          <Stack gap="lg" align="center">
+            <Heading level={1} size="display" xstyle={styles.heroTitle}>
+              Accept payments from AI agents
+            </Heading>
+            <Lead highlight="Know who is buying, let verified agents pay," xstyle={styles.heroLead}>
+              and keep a signed receipt for every purchase.
+            </Lead>
+            <Stack direction="row" gap="xs" wrap justify="center">
+              <Button href="/signup">Add it to your store</Button>
+              <Button href="/login" variant="secondary">
+                Try the demo
+              </Button>
+            </Stack>
+            <InstallCommand command={INSTALL_SNIPPET} />
           </Stack>
-          <Text size="sm" tone="secondary">
-            Demo account: {DEMO_ACCOUNT.email} · {DEMO_ACCOUNT.password}
+          <div {...stylex.props(styles.heroVisual)}>
+            <HeroStage />
+          </div>
+        </Container>
+
+        <Feature title="Know who is buying" visual={<IdentityPreview protocols={protocolNames} />}>
+          The SDK runs on your server and checks each request: a verified agent’s signature, an agent with no
+          signature, or a fake one. Each gets its own rules, and every attempt is in your dashboard.
+        </Feature>
+
+        <Feature title="Say yes to agent sales" visual={<LimitsPreview />} flip>
+          Verified agents pay at once up to the amount you choose. Bigger purchases wait for the buyer’s OK from their
+          bank, and too many attempts get 429. Change the rules in the dashboard, with no deploy.
+        </Feature>
+
+        <Feature title="An audit trail for every payment" visual={<ReceiptPreview />}>
+          Each payment gets a signed receipt: the agent, the rules that applied, who approved and the price charged.
+          When a dispute arrives, the evidence is ready.
+        </Feature>
+
+        <Container as="section" size="md" xstyle={styles.cta}>
+          <Stack gap="lg" align="center">
+            <Heading level={2} size="xl">
+              Add Openbuy to your store
+            </Heading>
+            <Stack direction="row" gap="xs" wrap justify="center">
+              <Button href="/signup">Sign up</Button>
+              <GitHubStar />
+            </Stack>
+          </Stack>
+        </Container>
+      </main>
+
+      <footer {...stylex.props(styles.footer)}>
+        <Container xstyle={styles.footerInner}>
+          <Text size="sm" tone="tertiary">
+            Openbuy is open source.
           </Text>
-          <Stack gap="xs" xstyle={styles.install}>
-            <Text size="sm" weight="medium">
-              For stores: one SDK, your rules, five agent protocols
-            </Text>
-            <CodeBlock label="Install command">{INSTALL_SNIPPET}</CodeBlock>
-            <Text size="sm" tone="tertiary">
-              Not on npm yet.{' '}
-              <a href={SDK_REPO_URL} {...stylex.props(styles.link)}>
-                Read the docs on GitHub
-              </a>
-              .
-            </Text>
-            <Text size="sm" tone="secondary">
-              Works with{' '}
-              {PROTOCOLS.map((protocol, index) => (
-                <span key={protocol.id}>
-                  {index > 0 ? ' · ' : ''}
-                  <a href={protocol.links[0]?.url} target="_blank" rel="noreferrer" {...stylex.props(styles.link)}>
-                    {protocol.name}
-                  </a>
-                </span>
-              ))}
-            </Text>
-          </Stack>
-        </Stack>
-      </Container>
+          <nav aria-label="Footer" {...stylex.props(styles.footerNav)}>
+            <a href={GITHUB_URL} target="_blank" rel="noreferrer" {...stylex.props(styles.footerLink)}>
+              GitHub ↗
+            </a>
+            <a href={SDK_REPO_URL} target="_blank" rel="noreferrer" {...stylex.props(styles.footerLink)}>
+              SDK docs ↗
+            </a>
+            <Link href="/login" {...stylex.props(styles.footerLink)}>
+              Log in
+            </Link>
+          </nav>
+        </Container>
+      </footer>
     </>
   );
 }
 
+/** Text on one side, a picture of the product on the other. */
+function Feature({ title, visual, flip = false, children }: { title: string; visual: ReactNode; flip?: boolean; children: ReactNode }) {
+  return (
+    <Container as="section" xstyle={styles.feature}>
+      <Stack gap="md" xstyle={[styles.featureText, flip && styles.flipText]}>
+        <Heading level={2} size="xl">
+          {title}
+        </Heading>
+        <Text size="md" tone="secondary" xstyle={styles.featureBody}>
+          {children}
+        </Text>
+      </Stack>
+      <div {...stylex.props(styles.featureVisual, flip && styles.flipVisual)}>{visual}</div>
+    </Container>
+  );
+}
+
 const styles = stylex.create({
-  install: {
-    width: '100%',
-    maxWidth: '520px',
-    marginTop: space.lg,
+  // The star count needs room: phones keep it in the footer and the closing section.
+  headerStar: {
+    display: { default: 'none', [media.sm]: 'inline-flex' },
   },
-  link: {
-    color: colors.text,
-    textDecorationLine: 'underline',
-    textUnderlineOffset: '3px',
-  },
-  // Grok hero: 128px from the top on desktop.
   hero: {
-    paddingTop: { default: space.xxxl, '@media (min-width: 768px)': '128px' },
-    paddingBottom: space.xxxl,
+    paddingTop: { default: space.xxl, [media.md]: space.huge },
+    paddingBottom: space.xxl,
+    textAlign: 'center',
+  },
+  heroTitle: {
+    maxWidth: '14ch',
+  },
+  heroLead: {
+    maxWidth: '36ch',
+  },
+  heroVisual: {
+    display: 'flex',
+    justifyContent: 'center',
+    marginTop: { default: space.xl, [media.md]: space.xxl },
+  },
+  feature: {
+    display: 'grid',
+    gridTemplateColumns: { default: '1fr', [media.lg]: '1fr 1fr' },
+    alignItems: 'center',
+    columnGap: space.xxxl,
+    rowGap: space.xl,
+    paddingBlock: { default: space.xxl, [media.lg]: space.xxxl },
+  },
+  featureText: {
+    maxWidth: '440px',
+  },
+  featureBody: {
+    lineHeight: 1.6,
+  },
+  featureVisual: {
+    display: 'flex',
+    justifyContent: { default: 'flex-start', [media.lg]: 'flex-end' },
+  },
+  // Flipped: picture first on wide screens, text still first on phones.
+  flipText: {
+    order: { default: 0, [media.lg]: 2 },
+    justifySelf: { default: 'start', [media.lg]: 'end' },
+  },
+  flipVisual: {
+    order: { default: 0, [media.lg]: 1 },
+    justifyContent: 'flex-start',
+  },
+  cta: {
+    paddingBlock: space.section,
+    textAlign: 'center',
+  },
+  footer: {
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: colors.border,
+  },
+  footerInner: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    paddingBlock: space.lg,
+  },
+  footerNav: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: space.lg,
+  },
+  footerLink: {
+    fontSize: fontSizes.sm,
+    color: { default: colors.textSecondary, ':hover': colors.textStrong },
+    textDecoration: 'none',
   },
 });

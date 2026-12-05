@@ -11,7 +11,7 @@ import {
   SDK_REPO_URL,
   TEST_SNIPPET,
 } from '@/lib/sdk-snippets';
-import { colors, space } from '@/styles/tokens.stylex';
+import { colors, fontSizes, radii, space } from '@/styles/tokens.stylex';
 
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   return (
@@ -25,6 +25,9 @@ function Step({ number, title, children }: { number: number; title: string; chil
     </Card>
   );
 }
+
+/** The publisher alone ("Cloudflare, proposed as an IETF standard" → "Cloudflare"). */
+const publisher = (by: string) => by.split(',')[0];
 
 function Facts({ title, items }: { title: string; items: readonly string[] }) {
   return (
@@ -60,8 +63,7 @@ export function SdkGuide() {
       <Step number={2} title="Connect it to your account">
         <ConnectStore />
         <Text size="sm" tone="secondary">
-          That’s the whole setup. Your guardrails are the ones in the Guardrails tab, and your store’s decisions appear
-          in Activity. If Openbuy can’t be reached, the store keeps applying the last guardrails it received.
+          Your guardrails are the ones in the Guardrails tab, and your store’s decisions appear in Activity. If Openbuy can’t be reached, the store keeps applying the last guardrails it received.
         </Text>
       </Step>
 
@@ -80,19 +82,14 @@ export function SdkGuide() {
 
       <Card variant="solid">
         <Stack gap="xl">
-          <Stack gap="xxs">
-            <Text weight="medium">Protocols</Text>
-            <Text size="sm" tone="secondary">
-              What the SDK follows from each one, what it doesn’t yet, and where the official documentation is.
-            </Text>
-          </Stack>
+          <Text weight="medium">Protocols</Text>
           {PROTOCOLS.map((protocol) => (
-            <Stack key={protocol.id} gap="sm" xstyle={styles.protocol}>
+            <Stack key={protocol.id} gap="xs" xstyle={styles.protocol}>
               <Stack direction="row" justify="between" align="center" gap="md" wrap>
                 <Text weight="medium">
                   {protocol.name}{' '}
                   <Text as="span" size="sm" tone="tertiary">
-                    · {protocol.by}
+                    · {publisher(protocol.by)}
                   </Text>
                 </Text>
                 <Badge tone={protocol.level === 'verified' ? 'success' : 'neutral'}>
@@ -100,20 +97,26 @@ export function SdkGuide() {
                 </Badge>
               </Stack>
               <Text size="sm" tone="secondary">
-                {protocol.answers} {protocol.summary}
+                {protocol.answers}
               </Text>
-              <Facts title="Follows" items={protocol.follows} />
-              <Facts title="Not yet" items={protocol.gaps} />
-              <Text size="xs" tone="secondary">
-                {protocol.links.map((link, index) => (
-                  <span key={link.url}>
-                    {index > 0 ? ' · ' : ''}
-                    <a href={link.url} target="_blank" rel="noreferrer" {...stylex.props(styles.link)}>
-                      {link.label}
-                    </a>
-                  </span>
-                ))}
-              </Text>
+              {/* The full support list stays one click away. */}
+              <details {...stylex.props(styles.details)}>
+                <summary {...stylex.props(styles.summary)}>Details</summary>
+                <Stack gap="sm" xstyle={styles.detailsBody}>
+                  <Facts title="Follows" items={protocol.follows} />
+                  <Facts title="Not yet" items={protocol.gaps} />
+                  <Text size="xs" tone="secondary">
+                    {protocol.links.map((link, index) => (
+                      <span key={link.url}>
+                        {index > 0 ? ' · ' : ''}
+                        <a href={link.url} target="_blank" rel="noreferrer" {...stylex.props(styles.link)}>
+                          {link.label}
+                        </a>
+                      </span>
+                    ))}
+                  </Text>
+                </Stack>
+              </details>
             </Stack>
           ))}
         </Stack>
@@ -139,6 +142,22 @@ const styles = stylex.create({
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: colors.border,
+  },
+  details: {
+    fontSize: fontSizes.sm,
+  },
+  summary: {
+    width: 'fit-content',
+    cursor: 'pointer',
+    color: { default: colors.textSecondary, ':hover': colors.text },
+    outlineStyle: { default: 'none', ':focus-visible': 'solid' },
+    outlineWidth: '2px',
+    outlineOffset: '2px',
+    outlineColor: colors.focusRing,
+    borderRadius: radii.xs,
+  },
+  detailsBody: {
+    paddingTop: space.sm,
   },
   facts: {
     margin: 0,

@@ -1,6 +1,7 @@
 import { type Approval, approvalStatusAt } from './approvals.ts';
 import type {
   AgentIdentity,
+  Buyer,
   CheckResult,
   CheckoutIntent,
   Decision,
@@ -8,12 +9,25 @@ import type {
   RejectCode,
   RejectDecision,
   RequestLocation,
-  RiskAssessment,
   Stage,
 } from './model.ts';
 import { type AgentLimits, decideCheckout, definePolicy, type Policy, type PolicyInput } from './policy.ts';
+import { guidanceFor } from './guidance.ts';
+import type { MandateIssuer } from './protocols/ap2.ts';
 import { readProtocols } from './protocols/index.ts';
 import { type AccountOptions, connectAccount, toDecisionEvent } from './remote.ts';
+import {
+  checkVerdict,
+  DEFAULT_REVIEW_TIMEOUT_MS,
+  describeReview,
+  type Reviewer,
+  type ReviewOptions,
+  type ReviewResult,
+  type ReviewSignals,
+  reviewSignals,
+  reviewVerdict,
+  type ReviewVerdict,
+} from './review.ts';
 import {
   buildDisputeEvidence,
   canonicalJson,
@@ -32,15 +46,6 @@ import { createMemoryStore, type OpenbuyStore } from './store.ts';
 /** How long the decision for an `Idempotency-Key` is remembered. */
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** What the risk hook (check 5) is given. */
-export interface RiskContext {
-  agent: AgentIdentity;
-  intent: CheckoutIntent;
-  mandates: readonly Mandate[];
-  /** Aborted when the hook runs past `riskTimeoutMs`. Pass it to `fetch` so a slow call is cancelled. */
-  abortSignal: AbortSignal;
-}
-
 export interface OpenbuyOptions {
   /** The store's name, written on decisions and receipts and matched against mandates. */
   merchant: string;
@@ -54,6 +59,14 @@ export interface OpenbuyOptions {
   merchantAliases?: readonly string[];
   /** Agents whose signatures are accepted. Signed requests from anyone else are rejected. */
   trustedAgents?: readonly TrustedAgent[];
+  /**
+   * Issuers whose AP2 mandates are verified: the wallets, credential providers
+   * or agent providers you accept. A mandate chain from one of them that does
+   * not verify is refused (`403 mandate_invalid`); one that does is marked
+   * `verified`. Mandates from anyone else are still read, unverified, and can
+   * only make limits stricter.
+   */
+  mandateIssuers?: readonly MandateIssuer[];
   /**
    * Your rules: how much to accept and when to ask the person. Pass settings
    * or the result of `definePolicy`. Default `DEFAULT_POLICY`.
@@ -72,17 +85,12 @@ export interface OpenbuyOptions {
   /** Allow `http://` key directories. Only for local development. */
   allowInsecureDirectories?: boolean;
   /**
-   * Check 5: called for checkouts that need the person's approval. Advisory
-   * only: the result is recorded on the decision and can never allow or block.
+   * Check 5: an optional decision model for the unclear cases, the ones the
+   * rules would send to the person. Off by default. In `decide` mode it may
+   * pay without asking or refuse, when it is sure; it never touches a
+   * checkout the rules already allowed or blocked. See `ReviewOptions`.
    */
-  risk?: (context: RiskContext) => RiskAssessment | Promise<RiskAssessment>;
-  /**
-   * How long to wait for the risk hook. If it takes longer, throws, or returns
-   * something unusable, the checkout continues without a risk assessment: the
-   * hook is advisory, so its failure never blocks or delays a decision for
-   * long. Default 2000.
-   */
-  riskTimeoutMs?: number;
+  review?: ReviewOptions;
   /** Ed25519 private JWK for signing receipts. Required by `issueReceipt`. */
   receiptSigningKey?: JsonWebKey;
   /**
@@ -121,6 +129,11 @@ export interface EvaluateOptions {
   description?: string;
   /** Where the request came from (your CDN's IP geolocation). Shown on the dashboard's globe. */
   location?: RequestLocation;
+  /**
+   * Your own customer, when you know who is signed in. Takes precedence over
+   * the `buyer` the agent sends in the body. Shown on the dashboard.
+   */
+  buyer?: Buyer;
   abortSignal?: AbortSignal;
 }
 
@@ -169,12 +182,18 @@ export interface Openbuy {
   disputeEvidence(receipt: SignedReceipt): DisputeEvidence;
   /** The log of every attempt, most recent first. */
   listDecisions(limit?: number): Promise<Decision[]>;
+  /**
+   * The store's name: the one set in your Openbuy account (Settings), else
+   * `merchant`. Used in receipts; show it wherever you ask the person.
+   */
+  merchantName(): string;
 }
 
 /** Stage from the request path (check 3). */
 export function detectStage(url: string): Stage {
   const { pathname } = new URL(url);
-  if (/\/checkout(_sessions)?(\/|$)/.test(pathname)) return 'checkout';
+  // ACP paths are /checkout_sessions/…, UCP's /checkout-sessions/…
+  if (/\/checkout([_-]sessions)?(\/|$)/.test(pathname)) return 'checkout';
   if (/\/cart(\/|$)/.test(pathname)) return 'cart';
   return 'browse';
 }
@@ -184,7 +203,8 @@ export function detectStage(url: string): Stage {
  *
  * An ACP request gets ACP's flat error shape (`{ type, code, message }`) and
  * its `Idempotency-Key` echoed back; any other request gets
- * `{ error: { code, message }, attempt_id }`.
+ * `{ error: { code, message }, attempt_id, guidance }`, where `guidance`
+ * tells the agent what to say to the person and what to do next.
  */
 export function rejectResponse(decision: RejectDecision): Response {
   if (decision.intent.protocol === 'acp') {
@@ -195,7 +215,12 @@ export function rejectResponse(decision: RejectDecision): Response {
     );
   }
   return Response.json(
-    { error: { code: decision.code, message: decision.reason }, attempt_id: decision.attemptId, ...decision.details },
+    {
+      error: { code: decision.code, message: decision.reason },
+      attempt_id: decision.attemptId,
+      guidance: guidanceFor(decision),
+      ...decision.details,
+    },
     { status: decision.status },
   );
 }
@@ -209,12 +234,12 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
-/** Run the risk hook with a deadline, turning every way it can fail into a reason. */
-async function assessRisk(
-  hook: NonNullable<OpenbuyOptions['risk']>,
-  context: Omit<RiskContext, 'abortSignal'>,
+/** Ask the reviewer with a deadline, turning every way it can fail into a reason. */
+async function askReviewer(
+  reviewer: Reviewer,
+  signals: ReviewSignals,
   timeoutMs: number,
-): Promise<{ risk: RiskAssessment } | { failure: string }> {
+): Promise<{ verdict: ReviewVerdict } | { failure: string }> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<'timeout'>((resolve) => {
@@ -224,15 +249,13 @@ async function assessRisk(
     }, timeoutMs);
   });
   try {
-    // Wrapped in an async call so a hook that throws synchronously is caught too.
-    const result = await Promise.race([(async () => hook({ ...context, abortSignal: controller.signal }))(), timedOut]);
-    if (result === 'timeout') return { failure: `The risk hook did not answer in ${timeoutMs} ms` };
-    if (typeof result?.score !== 'number' || !Number.isFinite(result.score) || typeof result.note !== 'string') {
-      return { failure: 'The risk hook returned something other than { score, note }' };
-    }
-    return { risk: { score: result.score, note: result.note } };
+    // Wrapped in an async call so a reviewer that throws synchronously is caught too.
+    const result = await Promise.race([(async () => reviewer(signals, { abortSignal: controller.signal }))(), timedOut]);
+    if (result === 'timeout') return { failure: `The review did not answer in ${timeoutMs} ms` };
+    const verdict = checkVerdict(result);
+    return typeof verdict === 'string' ? { failure: verdict } : { verdict };
   } catch (error) {
-    return { failure: `The risk hook failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { failure: `The review failed: ${error instanceof Error ? error.message : String(error)}` };
   } finally {
     clearTimeout(timer);
   }
@@ -258,6 +281,8 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     ? connectAccount(options.account, { fetch: options.fetch ?? fetch, now })
     : undefined;
   const merchantNames = [options.merchant, ...(options.merchantAliases ?? [])];
+  /** The name set in the account's Settings, else the one in the code. */
+  const merchantName = () => account?.storeName() ?? options.merchant;
   const ipHashSalt = options.ipHashSalt ?? crypto.randomUUID();
   const directory = new KeyDirectory({
     now,
@@ -313,7 +338,9 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(evaluateOptions.description ? { description: evaluateOptions.description } : {}),
     };
-    let extras: Pick<Decision, 'payment' | 'risk'> = {};
+    let extras: Pick<Decision, 'payment' | 'review'> = {};
+    // The store's customer wins over what the agent claims (read below).
+    let buyer: Buyer | undefined = evaluateOptions.buyer;
     let idempotency: { key: string; fingerprint: string } | undefined;
 
     const finish = async (outcome: Pick<Decision, 'outcome'> & Record<string, unknown>): Promise<Decision> => {
@@ -329,6 +356,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
         client: clientKey,
         ...(ipHash === undefined ? {} : { ipHash }),
         ...(evaluateOptions.location ? { location: evaluateOptions.location } : {}),
+        ...(buyer ? { buyer } : {}),
         ...extras,
         ...outcome,
       } as Decision;
@@ -336,7 +364,7 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       if (idempotency) {
         await store.saveIdempotent(idempotency.key, { fingerprint: idempotency.fingerprint, decision }, nowMs + IDEMPOTENCY_TTL_MS);
       }
-      account?.report(toDecisionEvent(decision));
+      account?.report(toDecisionEvent(decision, merchantName()));
       try {
         options.onDecision?.(decision);
       } catch {
@@ -423,11 +451,13 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       return reject('identity', 401, agent.code, agent.reason);
     }
 
-    const reading = await readProtocols(request, body, agent);
+    const reading = await readProtocols(request, body, agent, { ...(options.mandateIssuers ? { issuers: options.mandateIssuers } : {}), nowMs });
     if (reading.bindingError) return reject('identity', 401, 'body_binding_mismatch', reading.bindingError);
+    if (reading.mandateError) return reject('rules', 403, 'mandate_invalid', reading.mandateError);
     intent.protocol = reading.protocol;
     if (reading.sessionId) intent.sessionId = reading.sessionId;
     if (reading.payment) extras = { ...extras, payment: reading.payment };
+    buyer ??= reading.buyer;
     mandates = [...reading.mandates, ...(evaluateOptions.mandates ?? [])];
     checks.push({
       check: 'identity',
@@ -439,7 +469,8 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     });
 
     // 3. Stage: is this signature tag allowed here?
-    if (agent.status === 'verified' && !findSignatureProfile(profiles, agent.tag)?.profile.stages.includes(stage)) {
+    // A UCP signature has no tag, so it is not limited to a stage.
+    if (agent.status === 'verified' && agent.protocol !== 'ucp' && !findSignatureProfile(profiles, agent.tag)?.profile.stages.includes(stage)) {
       return reject('stage', 403, 'tag_not_allowed', `A ${agent.tag} signature cannot be used at the ${stage} stage`);
     }
     checks.push({ check: 'stage', passed: true, detail: stage });
@@ -447,13 +478,15 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
 
     // 4. Rules: the policy, lowered by any mandate. A pure function of these facts.
     const key = spendKey(agent, clientKey);
+    const spentThisMonth = await store.spent(key, monthOf(nowMs));
+    const spentToday = await store.spent(key, dayOf(nowMs));
     const ruling = decideCheckout(policy, {
       agent: agent.status,
       ...(agent.status === 'verified' ? { agentName: agent.name } : {}),
       amount,
       currency,
-      spentThisMonth: await store.spent(key, monthOf(nowMs)),
-      spentToday: await store.spent(key, dayOf(nowMs)),
+      spentThisMonth,
+      spentToday,
       mandates,
       merchantNames,
       nowMs,
@@ -466,14 +499,52 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     }
     checks.push({ check: 'rules', passed: true, detail: `Needs approval: ${ruling.reason}` });
 
-    // 5. Risk: advisory, grey cases only. A hook that fails or is slow is skipped, never waited on.
-    if (options.risk) {
-      const assessed = await assessRisk(options.risk, { agent, intent, mandates }, options.riskTimeoutMs ?? 2000);
-      if ('risk' in assessed) {
-        extras = { ...extras, risk: assessed.risk };
-        checks.push({ check: 'risk', passed: true, detail: `Score ${assessed.risk.score}: ${assessed.risk.note}` });
+    // 5. Review: an optional decision model, for the cases the rules send to the person.
+    // The mode set in the account's Settings wins over the one in the code.
+    const mode = account?.reviewMode() ?? options.review?.mode ?? 'off';
+    const reviewer = options.review?.reviewer ?? account?.review;
+    if (mode !== 'off' && reviewer) {
+      const signals = reviewSignals({
+        store: merchantName(),
+        agent,
+        intent,
+        limits,
+        mandates,
+        reason: ruling.reason,
+        spentToday,
+        spentThisMonth,
+        buyerNamed: buyer !== undefined,
+        ...(evaluateOptions.location ? { location: evaluateOptions.location } : {}),
+        nowMs,
+      });
+      const asked = await askReviewer(reviewer, signals, options.review?.timeoutMs ?? DEFAULT_REVIEW_TIMEOUT_MS);
+      if ('failure' in asked) {
+        // A model that fails, is slow or answers nonsense never decides: the person is asked.
+        checks.push({ check: 'review', passed: false, detail: `${asked.failure}. The person is asked instead.` });
       } else {
-        checks.push({ check: 'risk', passed: false, detail: `${assessed.failure}. Skipped: the risk hook is advisory.` });
+        const verdict = reviewVerdict(asked.verdict.risk, ruling.cause, options.review);
+        const applied = mode === 'decide' && verdict !== 'ask';
+        const review: ReviewResult = { mode, ...asked.verdict, verdict, applied };
+        extras = { ...extras, review };
+        const said = describeReview(review);
+        if (applied && verdict === 'refuse') {
+          checks.push({ check: 'review', passed: false, detail: `${said}. Refused.` });
+          return finish({
+            outcome: 'reject',
+            status: 403,
+            code: 'declined_by_review',
+            reason: 'The store’s review did not accept this purchase',
+          });
+        }
+        if (applied) {
+          checks.push({ check: 'review', passed: true, detail: `${said}. Paid without asking the person.` });
+          return finish({ outcome: 'allow' });
+        }
+        checks.push({
+          check: 'review',
+          passed: true,
+          detail: `${said}. ${mode === 'advise' && verdict !== 'ask' ? `Would ${verdict}; advising only, so the person is asked.` : 'The person is asked.'}`,
+        });
       }
     }
     return finish({ outcome: 'needs_approval', reason: ruling.reason });
@@ -544,9 +615,10 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       await store.addSpend(key, dayOf(at), amount);
     },
     issueReceipt: (decision, details) =>
-      issueReceipt(options.merchant, decision, details, signingKey('issueReceipt'), now),
+      issueReceipt(account?.storeName() ?? options.merchant, decision, details, signingKey('issueReceipt'), now),
     receiptPublicKey: () => publicJwkOf(signingKey('receiptPublicKey')),
     disputeEvidence: (receipt) => buildDisputeEvidence(receipt, signingKey('disputeEvidence')),
     listDecisions: (limit) => store.listDecisions(limit),
+    merchantName,
   };
 }
