@@ -18,14 +18,16 @@ Nothing has been published to npm yet. This is what the first release will conta
 - `createOpenbuy()` with `evaluate()`: rate limit, `Idempotency-Key` replay,
   identity, stage, rules and review, returning `allow`, `needs_approval` or `reject`.
 - Review (check 5): an optional decision model for the checkouts the rules
-  would send to the person. `review: { mode, reviewer }` with modes `off`,
-  `advise` and `decide`. The model answers one question, the chance of abuse or
-  a mistake (`review.risk`); fixed thresholds in `reviewVerdict()` decide.
+  would send to the person. `review: { mode, reviewer, policy }` with modes
+  `off`, `advise` and `decide`. The model answers yes/no questions with a
+  probability each (`REVIEW_QUESTIONS`: `resale`, `burst`, and `policy` when
+  the store wrote a note on what looks suspicious). `reviewVerdict()` counts
+  the signs: none pays without asking, one asks the person, two refuse.
   `jevReviewer()` calls TypeSafe's Jev through OpenRouter's Decisions API or
-  TypeSafe's own, `chatReviewer()` any OpenAI-compatible chat model; the
-  signals are built by `reviewSignals()`. With an `account`, the mode comes
-  from the dashboard's Settings and Openbuy's model answers. Replaces the
-  advisory `risk` hook. New reject code `declined_by_review`.
+  TypeSafe's own, and the signals are built by `reviewSignals()`. With an
+  `account`, the mode and the note come from the dashboard's Settings and
+  Openbuy's model answers. Replaces the advisory `risk` hook. New reject code
+  `declined_by_review`.
 - Confirmation for the person: `confirmationFor(receipt)` gives a short order
   reference (`orderReference`), the amount, how it was paid, who approved it
   and the receipt links, for the agent to relay after a payment. The receipt

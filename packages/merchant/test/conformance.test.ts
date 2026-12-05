@@ -255,11 +255,11 @@ describe('a reviewer that fails never decides: the person is asked', () => {
 
   it('when it rejects or returns nonsense', async () => {
     expect((await evaluateWith(async () => Promise.reject(new Error('503')))).outcome).toBe('needs_approval');
-    const nonsense = await evaluateWith((() => ({ risk: 'high' })) as never);
+    const nonsense = await evaluateWith((() => ({ answers: { resale: 'high' } })) as never);
     expect(nonsense.outcome).toBe('needs_approval');
-    expect(reviewCheck(nonsense)?.detail).toBe('The reviewer did not return a risk from 0 to 1. The person is asked instead.');
+    expect(reviewCheck(nonsense)?.detail).toBe('The reviewer did not return answers from 0 to 1. The person is asked instead.');
     // A number outside 0 to 1 is not an answer either, even one that would approve.
-    const negative = await evaluateWith(() => ({ model: 'm', risk: -1 }));
+    const negative = await evaluateWith(() => ({ model: 'm', answers: { resale: -1 } }));
     expect(negative.outcome).toBe('needs_approval');
   });
 

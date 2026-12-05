@@ -101,6 +101,8 @@ export interface Account {
   storeName(): string | undefined;
   /** The review mode set in the account's Settings (from the last policy read), if any. */
   reviewMode(): ReviewMode | undefined;
+  /** The note on what looks suspicious, set in the account's Settings (from the last policy read), if any. */
+  reviewPolicy(): string | undefined;
   /** Ask Openbuy's decision model about one checkout. Throws when it can't answer. */
   review: Reviewer;
   /** Send an event to the dashboard. Fire and forget. */
@@ -118,6 +120,7 @@ export function connectAccount(
   let policy: Policy | undefined;
   let storeName: string | undefined;
   let reviewMode: ReviewMode | undefined;
+  let reviewPolicy: string | undefined;
   let fetchedAt = -Infinity;
   let inFlight: Promise<void> | undefined;
 
@@ -131,12 +134,13 @@ export function connectAccount(
         // The account's store profile and review setting ride along with the guardrails.
         const { store, review, ...input } = (await response.json()) as PolicyInput & {
           store?: { name?: unknown };
-          review?: { mode?: unknown };
+          review?: { mode?: unknown; policy?: unknown };
         };
         policy = definePolicy(input);
         const name = typeof store?.name === 'string' ? store.name.trim() : '';
         storeName = name || undefined;
         reviewMode = REVIEW_MODES.find((m) => m === review?.mode);
+        reviewPolicy = typeof review?.policy === 'string' && review.policy.trim() ? review.policy.trim() : undefined;
       }
     } catch {
       // Unreachable, slow, or an unusable policy: keep the last one.
@@ -155,6 +159,7 @@ export function connectAccount(
     },
     storeName: () => storeName,
     reviewMode: () => reviewMode,
+    reviewPolicy: () => reviewPolicy,
     async review(signals, { abortSignal }) {
       const response = await deps.fetch(`${endpoint}/api/v1/review`, {
         method: 'POST',

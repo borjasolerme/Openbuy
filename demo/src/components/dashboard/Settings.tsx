@@ -19,7 +19,7 @@ interface AccountView {
   createdAt: string;
   profile: StoreProfile;
   /** The decision model for unclear checkouts: its mode, and which model answers (null: none set up). */
-  review: { mode: ReviewMode; model: string | null };
+  review: { mode: ReviewMode; model: string | null; policy: string };
   connection: ConnectionStatus;
 }
 
@@ -159,7 +159,7 @@ const REVIEW_MODES: { mode: ReviewMode; label: string; what: string }[] = [
   {
     mode: 'decide',
     label: 'Decide',
-    what: 'Paid without asking when there is no sign of abuse, refused when the signs are clear. Otherwise the person is asked.',
+    what: 'Paid without asking when nothing looks wrong. With one sign of abuse the person is asked, and with two the purchase is refused.',
   },
 ];
 
@@ -171,13 +171,21 @@ const REVIEW_MODES: { mode: ReviewMode; label: string; what: string }[] = [
 function ReviewCard({ review, onSaved }: { review: AccountView['review']; onSaved: (info: AccountView) => void }) {
   const { headers } = useAccount();
   const [error, setError] = useState('');
+  const [note, setNote] = useState(review.policy);
+  const [noteSaved, setNoteSaved] = useState(false);
 
-  async function choose(mode: ReviewMode) {
+  async function put(body: { review: ReviewMode } | { reviewPolicy: string }): Promise<boolean> {
     setError('');
-    const response = await fetch('/api/v1/account', { method: 'PUT', headers, body: JSON.stringify({ review: mode }) });
-    if (!response.ok) return setError('Could not save. Try again.');
+    const response = await fetch('/api/v1/account', { method: 'PUT', headers, body: JSON.stringify(body) });
+    if (!response.ok) {
+      const message = ((await response.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
+      setError(message ?? 'Could not save. Try again.');
+      return false;
+    }
     onSaved((await response.json()) as AccountView);
+    return true;
   }
+  const choose = (mode: ReviewMode) => put({ review: mode });
 
   return (
     <Card>
@@ -206,10 +214,48 @@ function ReviewCard({ review, onSaved }: { review: AccountView['review']; onSave
             </label>
           ))}
         </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void put({ reviewPolicy: note }).then(setNoteSaved);
+          }}
+          {...stylex.props(styles.field)}
+        >
+          <label htmlFor="settings-review-note" {...stylex.props(styles.label)}>
+            What looks suspicious in your store (optional)
+          </label>
+          <textarea
+            id="settings-review-note"
+            value={note}
+            rows={3}
+            maxLength={500}
+            placeholder="Gift cards and phones are often resold. Orders above €400 at night are unusual for us."
+            onChange={(event) => {
+              setNote(event.target.value);
+              setNoteSaved(false);
+            }}
+            {...stylex.props(styles.select, styles.textarea)}
+          />
+          <Text size="xs" tone="tertiary">
+            The model reads this note with each purchase. A purchase the note describes counts as one sign.
+          </Text>
+          <Stack direction="row" gap="sm" align="center" wrap>
+            <Button type="submit" variant="secondary" size="sm" disabled={note.trim() === review.policy}>
+              Save note
+            </Button>
+            {noteSaved ? (
+              <Text size="sm" tone="success" role="status">
+                Saved. Your store’s SDK picks it up within a minute.
+              </Text>
+            ) : null}
+          </Stack>
+        </form>
         <dl {...stylex.props(styles.rows)}>
           <Row label="Model">{review.model ?? 'None set up on this Openbuy server. The person is asked, as with Off.'}</Row>
-          <Row label="It answers">How likely the purchase is abuse or a mistake. Your thresholds decide what happens.</Row>
-          <Row label="It can">Pay without asking only when the amount was the doubt and the agent is verified.</Row>
+          <Row label="It answers">
+            Two questions about each purchase: does it look bought to resell, and does it come in a burst of spending.
+          </Row>
+          <Row label="It can">Pay without asking only when the amount was the doubt and the purchase has a description.</Row>
           <Row label="It cannot">Raise a limit, unblock a purchase, or approve an agent that sent no signature.</Row>
         </dl>
         {error ? (
@@ -366,6 +412,12 @@ const styles = stylex.create({
     borderColor: { default: colors.border, ':hover': colors.borderStrong, ':focus': colors.borderFocus },
     borderRadius: radii.lg,
     outlineStyle: 'none',
+  },
+  textarea: {
+    height: 'auto',
+    paddingBlock: space.xs,
+    lineHeight: 1.5,
+    resize: 'vertical',
   },
   options: {
     display: 'flex',

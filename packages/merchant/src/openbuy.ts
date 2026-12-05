@@ -504,16 +504,13 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     const mode = account?.reviewMode() ?? options.review?.mode ?? 'off';
     const reviewer = options.review?.reviewer ?? account?.review;
     if (mode !== 'off' && reviewer) {
+      const policy = account?.reviewPolicy() ?? options.review?.policy;
       const signals = reviewSignals({
         store: merchantName(),
-        agent,
+        ...(policy ? { policy } : {}),
         intent,
-        limits,
-        mandates,
-        reason: ruling.reason,
         spentToday,
         spentThisMonth,
-        buyerNamed: buyer !== undefined,
         ...(evaluateOptions.location ? { location: evaluateOptions.location } : {}),
         nowMs,
       });
@@ -522,9 +519,10 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
         // A model that fails, is slow or answers nonsense never decides: the person is asked.
         checks.push({ check: 'review', passed: false, detail: `${asked.failure}. The person is asked instead.` });
       } else {
-        const verdict = reviewVerdict(asked.verdict.risk, ruling.cause, options.review);
+        const { answers } = asked.verdict;
+        const verdict = reviewVerdict(answers, { cause: ruling.cause, described: Boolean(intent.description) }, options.review);
         const applied = mode === 'decide' && verdict !== 'ask';
-        const review: ReviewResult = { mode, ...asked.verdict, verdict, applied };
+        const review: ReviewResult = { mode, ...asked.verdict, risk: Math.max(...Object.values(answers)), verdict, applied };
         extras = { ...extras, review };
         const said = describeReview(review);
         if (applied && verdict === 'refuse') {

@@ -1,6 +1,6 @@
 // Typechecks the code shown in the READMEs.
 import {
-  approvalResponse, chatReviewer, confirmationFor, createOpenbuy, decideCheckout, definePolicy, explainDecision, generateReceiptKey, guidanceFor, jevReviewer, money, policyToCode, policyToInput, rejectResponse, verifyReceipt,
+  approvalResponse, confirmationFor, createOpenbuy, decideCheckout, definePolicy, explainDecision, generateReceiptKey, guidanceFor, jevReviewer, money, policyToCode, policyToInput, rejectResponse, verifyReceipt,
 } from '../../src/index.ts';
 
 const policy = definePolicy({
@@ -65,11 +65,16 @@ export async function POST(request: Request) {
 // Review and guidance
 const reviewed = createOpenbuy({
   merchant: 'Your store',
-  review: { mode: 'decide', reviewer: jevReviewer({ apiKey: 'or_x', model: 'typesafe/jev-1.14' }) },
+  review: {
+    mode: 'decide',
+    reviewer: jevReviewer({ apiKey: 'or_x', model: 'typesafe/jev-1.14' }),
+    policy: 'Gift cards and phones are often resold. Orders above 400 EUR at night are unusual for us.',
+  },
 });
+// Your own reviewer: any function that answers named questions with probabilities.
 createOpenbuy({
   merchant: 'Your store',
-  review: { mode: 'advise', timeoutMs: 12_000, reviewer: chatReviewer({ apiKey: 'or_x', model: 'openai/gpt-6-luna' }) },
+  review: { mode: 'advise', reviewer: async () => ({ model: 'my-model', answers: { resale: 0.02, burst: 0.01 } }) },
 });
 const unclear = await reviewed.evaluate(new Request('https://store.test/checkout', { method: 'POST' }), { amount: 34_000 });
 if (unclear.outcome === 'needs_approval') {

@@ -23,6 +23,8 @@ export interface Account {
    * unclear checkouts. The SDK gets it with the guardrails. Absent: off.
    */
   review?: ReviewMode;
+  /** Set in Settings: what looks suspicious in this store, in the owner's words. The decision model reads it. */
+  reviewPolicy?: string;
 }
 
 export interface StoreProfile {
@@ -126,6 +128,16 @@ export function setReviewMode(accountId: string, mode: ReviewMode): Account | un
   const account = data.accounts.find((a) => a.id === accountId);
   if (!account) return undefined;
   account.review = mode;
+  save(data);
+  return account;
+}
+
+export function setReviewPolicy(accountId: string, policy: string): Account | undefined {
+  const data = load();
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return undefined;
+  if (policy) account.reviewPolicy = policy;
+  else delete account.reviewPolicy;
   save(data);
   return account;
 }

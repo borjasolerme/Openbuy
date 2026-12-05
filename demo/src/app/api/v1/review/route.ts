@@ -5,10 +5,10 @@ import { reviewModel } from '@/lib/review-model';
 const MAX_BYTES = 16_000;
 
 // Asked by the SDK when an account's Settings switch the review on: POST { signals }
-// (the facts of one unclear checkout, no personal data) → { model, probabilities }.
-// Openbuy holds the model key, so the store needs none. The SDK turns the
-// probabilities into the decision with its own fixed thresholds, and asks the
-// person when this route is slow or fails.
+// (the facts of one unclear checkout, no personal data) → { model, answers }.
+// Openbuy holds the model key, so the store needs none. The SDK counts the
+// signs in the answers with its own fixed thresholds, and asks the person when
+// this route is slow or fails.
 export async function POST(request: Request) {
   if (!accountFromRequest(request)) return unauthorized();
   const text = await request.text();
