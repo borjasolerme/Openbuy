@@ -14,7 +14,8 @@
     "@stylexjs/stylex": "^0.19.2",
     "next": "16.5.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@stylexjs/babel-plugin": "^0.19.2",
@@ -23,6 +24,7 @@
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "autoprefixer": "^10.7.1",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
