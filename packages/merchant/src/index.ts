@@ -28,10 +28,9 @@ export type { Approval, ApprovalStatus } from './approvals.ts';
 export { approvalGuidance, guidanceFor } from './guidance.ts';
 export type { AgentGuidance } from './guidance.ts';
 
-// Review: an optional decision model for the unclear cases (Jev, or any chat model)
-export { chatReviewer, jevReviewer, REVIEW_MODES, reviewSignals, reviewVerdict } from './review.ts';
+// Review: an optional decision model for the unclear cases (Jev, or your own reviewer)
+export { jevReviewer, REVIEW_MODES, REVIEW_QUESTIONS, reviewSignals, reviewVerdict } from './review.ts';
 export type {
-  ChatReviewerOptions,
   JevReviewerOptions,
   ReviewCause,
   Reviewer,

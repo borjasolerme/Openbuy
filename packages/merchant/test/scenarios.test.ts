@@ -203,7 +203,7 @@ describe('rules, mandates and rate limit', () => {
         mode: 'advise',
         reviewer: (signals) => {
           seen.push(signals.purchase.amount);
-          return { model: 'test-model', risk: 0.98 };
+          return { model: 'test-model', answers: { resale: 0.98, burst: 0.98 } };
         },
       },
     });

@@ -12,9 +12,9 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 
 | Route | Access | What |
 | ----- | ------ | ---- |
-| `/` | Public | Homepage: one hero, the SDK install line and protocol links |
+| `/` | Public | Homepage: the hero with the SDK install line, and three feature sections |
 | `/login`, `/signup` | Public | Auth forms; the login page shows the demo account |
-| `/dashboard` | Signed in | The product, in four tabs (below) |
+| `/dashboard` | Signed in | The product, in five tabs (below) |
 | `/agent` | Signed in | The shopping agent: chat (Mastra), wallet, bank notifications for approvals |
 | `/design-system` | Dev only | Design system showcase. A 404 in a production build |
 | `POST /api/v1/accounts` | Open (demo) | `{ email }` → the account and its API key, created the first time |
@@ -35,17 +35,18 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | `POST`, `GET /api/agent/chat` | API key | The agent's chat (AI SDK stream) and its history from memory. Spends OpenRouter credit |
 | `GET`, `DELETE /api/agent/wallet` | API key | The agent's wallet for a chat session; DELETE starts over |
 
-**The dashboard's tabs** (`/dashboard#activity`, `#guardrails`, `#sdk`):
+**The dashboard's tabs** (`/dashboard#globe`, `#activity`, `#guardrails`, `#sdk`, `#settings`):
 
 | Tab | What |
 | --- | ---- |
+| Globe | Every attempt on a 3D globe, 24-hour totals and the latest attempts |
 | Activity | The log of every attempt with its receipt |
 | Guardrails | Change, add or remove the account's guardrails, and save them |
 | SDK | How to add the SDK, and what it follows from each protocol, with links |
+| Settings | Store name and location, decision model, API key, SDK connection, account |
 
 **Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
-homepage and the login page, where "Log in with the demo account" signs in with
-one click. Its platform account has the fixed id `acct_demo`, so the Mastra demo
+login page, where "Log in with the demo account" signs in with one click. Its platform account has the fixed id `acct_demo`, so the Mastra demo
 agent can find its store.
 
 **Accounts.** Opening the dashboard gets, or creates the first time, the
@@ -74,7 +75,7 @@ createOpenbuy({
 
 So the Guardrails tab saves to the account (`PUT /api/v1/policy`), the demo
 store reads them through the SDK, and its decisions reach Activity through the
-SDK's reports (`POST /api/v1/events`): the same path a company's store uses.
+SDK's reports (`POST /api/v1/events`). A company's store uses the same path.
 
 `src/lib/checkout.ts` is the demo store's checkout. It looks up the product's
 price, calls `openbuy.evaluate(request, { amount })`, and then:
@@ -95,7 +96,7 @@ person chatting with it is, the way a CDN would, so the purchase is drawn from
 there on the globe. On localhost that is the location of the server's own
 public IP, looked up once an hour.
 
-**What is simulated.** The shopper: their bank app is the notification in the
+**What is simulated.** Only the shopper. Their bank app is the notification in the
 chat (sandbox code `123`), and their money is the agent's wallet plus an OBP
 sandbox account or Stripe's test card. The payments themselves go through the
 real Open Bank Project sandbox and Stripe test mode, and everything else (the
@@ -129,8 +130,8 @@ How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
 - **Theme:** colors come from design tokens (read from hidden swatches), so the
   globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
 
-**Data.** Everything on the globe and in Activity is real: what the account's
-stores reported through the SDK. There is no database yet: the live log is in
+**Data.** Everything on the globe and in Activity is real. It is what the
+account's stores reported through the SDK. There is no database yet. The live log is in
 memory in the server process (`attempts.server.ts`), and after a restart it is
 refilled from the reported events, which the platform keeps on disk
 (`loadAttempts` in `lib/globe-events.ts`). For the demo account, that is every
@@ -165,8 +166,8 @@ node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
 
 ## Dashboard: payment details
 
-The Globe and Activity tabs share one live attempt log (`AttemptsProvider`):
-every decision the SDK reports (browse, cart and checkout). The Globe tab shows the latest 12 with a link to
+The Globe and Activity tabs share one live attempt log (`AttemptsProvider`)
+with every decision the SDK reports (browse, cart and checkout). The Globe tab shows the latest 12 with a link to
 Activity, which lists them all with filters (Paid, Waiting for OK, Refused;
 they don't overlap). A payment and its updates, such as the person's answer,
 show up in both tabs at once. The globe and the totals count checkouts only.
@@ -180,8 +181,8 @@ Click any payment, in the globe's log or in Activity, to open its details:
 - **Decision:** why (reason, refusal code), the guardrails version, and every
   check that ran (rate limit, identity, stage, guardrails), passed or failed.
 - **Request:** time, where it came from, the attempt id.
-- **The person's answer** for "needs OK" payments, live, and the **signed
-  receipt** once paid.
+- **Answer and receipt:** the person's answer for "needs OK" payments, live,
+  and the signed receipt once paid.
 - **Logs:** View or Download JSON with everything logged for that transaction:
   the SDK's full decision (identity, intent, limits, mandates, checks), the
   events it reported, the approval record and the signed receipt with its
@@ -218,8 +219,8 @@ API: `GET`/`PUT /api/v1/account`, `POST /api/v1/account/key`, `POST /api/v1/revi
 ## Look
 
 The demo app is styled only with [StyleX](https://stylexjs.com). The base is
-**Grok Bot** ([grok.com/product/bot](https://grok.com/product/bot)) in a light
-and a dark theme, with **ElevenLabs'** signature color as an accent: painterly
+Grok Bot ([grok.com/product/bot](https://grok.com/product/bot)) in a light
+and a dark theme, with ElevenLabs' signature color as an accent: painterly
 mesh gradients with film grain (their voice "orbs" and gradient panels), used
 for orbs, avatars and feature panels. Page backgrounds stay flat, like Grok.
 See it all at `/design-system` while running `npm run dev` (it is not part of a production build).
@@ -323,5 +324,5 @@ Both sites use proprietary fonts, so this uses Geist instead.
 
 `src/lib/auth.ts` keeps accounts in `localStorage` with PBKDF2-hashed
 passwords, including the demo account (`DEMO_ACCOUNT`). Everything stays in the
-browser, so it is **not secure**. Swap its four functions for real API calls
+browser, so it is not secure. Swap its four functions for real API calls
 before shipping.

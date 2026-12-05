@@ -8,7 +8,7 @@ import { viewPolicy } from '@/lib/policy-preview';
 // PUT: saved by the dashboard. Stores pick the change up at their next refresh.
 //
 // The SDK also gets the store's name (`store.name`) and the review setting
-// (`review.mode`) from Settings, and its reads show up as "connected" there. The dashboard identifies itself
+// (`review.mode`, `review.policy`) from Settings, and its reads show up as "connected" there. The dashboard identifies itself
 // (x-openbuy-client: dashboard) and gets the bare policy.
 export async function GET(request: Request) {
   await connection(); // live data: never prerender or cache
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   return Response.json({
     ...policy,
     ...(storeName ? { store: { name: storeName } } : {}),
-    review: { mode: account.review ?? 'off' },
+    review: { mode: account.review ?? 'off', ...(account.reviewPolicy ? { policy: account.reviewPolicy } : {}) },
   });
 }
 

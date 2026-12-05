@@ -34,7 +34,7 @@ const guide = (action: AgentGuidance['action'], message: string, next: string, c
 });
 
 const BUY_DIRECTLY = 'Tell the person. They can buy it themselves on the store’s site, or pick something else.';
-const TECHNICAL = 'This is a problem with how the request was sent, not with the person’s payment.';
+const TECHNICAL = 'The problem is in how the request was sent, and has nothing to do with the person’s payment.';
 
 /** Guidance per refusal. `reason` is the decision's own sentence, e.g. "650.00 EUR is above the 500.00 EUR limit". */
 const REJECTED: Record<RejectCode, (reason: string) => AgentGuidance> = {

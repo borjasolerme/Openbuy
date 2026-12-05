@@ -183,7 +183,7 @@ export function GuardrailsEditor() {
     setDraft(body.policy);
     setSaved(JSON.stringify(body.policy));
     setError(null);
-    setStatus('Saved to your account. Every store using your API key picks it up at its next refresh, within a minute (2 seconds for the demo store).');
+    setStatus('Saved to your account. Every store using your API key picks them up at its next refresh, within a minute (2 seconds for the demo store).');
   }
 
   return (
