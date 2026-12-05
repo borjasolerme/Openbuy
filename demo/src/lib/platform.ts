@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { AccountEvent, PolicyInput } from '@openbuy/merchant';
+import type { AccountEvent, PolicyInput, ReviewMode } from '@openbuy/merchant';
 
 /**
  * The Openbuy platform's data: accounts, their guardrails, and the events
@@ -18,6 +18,11 @@ export interface Account {
   createdAt: string;
   /** Set in the dashboard's Settings. The SDK gets `storeName` with the guardrails. */
   profile?: StoreProfile;
+  /**
+   * Set in the dashboard's Settings: whether a decision model reviews the
+   * unclear checkouts. The SDK gets it with the guardrails. Absent: off.
+   */
+  review?: ReviewMode;
 }
 
 export interface StoreProfile {
@@ -90,6 +95,9 @@ export function accountById(id: string): Account | undefined {
   return load().accounts.find((a) => a.id === id);
 }
 
+/** Every account. */
+export const listAccounts = (): readonly Account[] => load().accounts;
+
 /** The account a request's `Authorization: Bearer <api key>` belongs to. */
 export function accountFromRequest(request: Request): Account | undefined {
   const key = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
@@ -109,6 +117,15 @@ export function setProfile(accountId: string, profile: StoreProfile): Account | 
   const account = data.accounts.find((a) => a.id === accountId);
   if (!account) return undefined;
   account.profile = profile;
+  save(data);
+  return account;
+}
+
+export function setReviewMode(accountId: string, mode: ReviewMode): Account | undefined {
+  const data = load();
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return undefined;
+  account.review = mode;
   save(data);
   return account;
 }

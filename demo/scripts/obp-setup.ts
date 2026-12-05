@@ -4,7 +4,8 @@
  *   2. creates a demo bank you own (or uses OBP_BANK_ID if set),
  *   3. opens two accounts: the shopper's (who the agent buys for) and the store's,
  *   4. puts €10,000 in the shopper's account,
- *   5. writes OBP_BANK_ID, OBP_SHOPPER_ACCOUNT_ID and OBP_STORE_ACCOUNT_ID into demo/.env.local.
+ *   5. writes OBP_BANK_ID, OBP_SHOPPER_ACCOUNT_ID and OBP_STORE_ACCOUNT_ID into demo/.env.local,
+ *   6. checks it all with a €1 payment.
  *
  * Run: npm run obp:setup -w demo   (safe to run again: it reuses what exists)
  */
@@ -27,6 +28,16 @@ const status = async (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof ObpError ? error.status : 0),
   );
 
+/** Write values into demo/.env.local, replacing the lines that are there. */
+function saveEnv(values: Record<string, string>): void {
+  let env = readFileSync(ENV_FILE, 'utf8');
+  for (const [name, value] of Object.entries(values)) {
+    const line = `${name}=${value}`;
+    env = new RegExp(`^${name}=.*$`, 'm').test(env) ? env.replace(new RegExp(`^${name}=.*$`, 'm'), line) : `${env.trimEnd()}\n${line}\n`;
+  }
+  writeFileSync(ENV_FILE, env);
+}
+
 const user = await obp.call<{ user_id: string; username: string }>('GET', 'v7.0.0/users/current');
 console.log(`✓ Logged in to ${config.host} as ${user.username}`);
 
@@ -37,7 +48,7 @@ if (bankId && (await status(obp.call('GET', `v6.0.0/banks/${bankId}`))) === 200)
   ownBank = true; // created by an earlier run
   console.log(`✓ Using bank ${bankId}`);
 } else {
-  bankId = `openbuy.demo.${suffix()}`;
+  bankId = `obuy.${suffix()}`; // OBP bank ids are short (16 characters at most)
   try {
     await obp.call('POST', 'v6.0.0/banks', {
       bank_id: bankId,
@@ -57,6 +68,8 @@ if (bankId && (await status(obp.call('GET', `v6.0.0/banks/${bankId}`))) === 200)
     console.warn(`! Could not create a bank (${(error as Error).message}). Using the sandbox bank ${bankId}.`);
   }
 }
+
+saveEnv({ OBP_BANK_ID: bankId }); // saved at once, so a later failure doesn't create a second bank
 
 /** Give yourself a role at the bank. Works at a bank you created (you are its admin). */
 async function grant(role: string) {
@@ -90,6 +103,8 @@ async function openAccount(client: ObpClient, envName: string, label: string): P
 
 const shopperAccountId = await openAccount(obp, 'OBP_SHOPPER_ACCOUNT_ID', 'Shopper account');
 const storeAccountId = await openAccount(obp, 'OBP_STORE_ACCOUNT_ID', 'Store account');
+saveEnv({ OBP_SHOPPER_ACCOUNT_ID: shopperAccountId, OBP_STORE_ACCOUNT_ID: storeAccountId });
+console.log('✓ Saved OBP_BANK_ID, OBP_SHOPPER_ACCOUNT_ID and OBP_STORE_ACCOUNT_ID to demo/.env.local');
 
 // --- 4. Money for the shopper -----------------------------------------------
 type CoreAccount = { balance?: { amount: string; currency: string } };
@@ -98,12 +113,14 @@ const balanceOf = async (accountId: string) =>
 
 if ((await balanceOf(shopperAccountId)) < 1_000) {
   if (ownBank) {
-    // New accounts must start at zero, so the bank books a deposit from its
-    // own incoming settlement account (created with the bank).
+    // New accounts must start at zero, so the bank books a deposit: a historical
+    // transaction from a treasury account of its own (which may go negative).
+    const treasuryId = await openAccount(obp, 'OBP_TREASURY_ACCOUNT_ID', 'Treasury account');
+    saveEnv({ OBP_TREASURY_ACCOUNT_ID: treasuryId });
     await grant('CanCreateHistoricalTransactionAtBank');
     const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     await obp.call('POST', `v4.0.0/banks/${bankId}/management/historical/transactions`, {
-      from_account_id: 'OBP_DEFAULT_INCOMING_ACCOUNT_ID',
+      from_account_id: treasuryId,
       to_account_id: shopperAccountId,
       value: { currency: 'EUR', amount: (STARTING_BALANCE_CENTS / 100).toFixed(2) },
       description: 'Openbuy demo: starting balance',
@@ -118,20 +135,7 @@ if ((await balanceOf(shopperAccountId)) < 1_000) {
   }
 }
 
-// --- 5. Save to demo/.env.local, then try a €1 payment ----------------------
-const values: Record<string, string> = {
-  OBP_BANK_ID: bankId,
-  OBP_SHOPPER_ACCOUNT_ID: shopperAccountId,
-  OBP_STORE_ACCOUNT_ID: storeAccountId,
-};
-let env = readFileSync(ENV_FILE, 'utf8');
-for (const [name, value] of Object.entries(values)) {
-  const line = `${name}=${value}`;
-  env = new RegExp(`^${name}=.*$`, 'm').test(env) ? env.replace(new RegExp(`^${name}=.*$`, 'm'), line) : `${env.trimEnd()}\n${line}\n`;
-}
-writeFileSync(ENV_FILE, env);
-console.log('✓ Saved OBP_BANK_ID, OBP_SHOPPER_ACCOUNT_ID and OBP_STORE_ACCOUNT_ID to demo/.env.local');
-
+// --- 5. Try a €1 payment ---------------------------------------------------
 const test = await sandboxTransfer(obp, {
   bankId,
   fromAccountId: shopperAccountId,

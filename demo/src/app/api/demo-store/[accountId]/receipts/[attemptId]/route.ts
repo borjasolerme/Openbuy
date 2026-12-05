@@ -1,10 +1,10 @@
-import { storeFor } from '@/lib/demo-route';
+import { storeForAttempt } from '@/lib/demo-route';
 import { errorResponse } from '@/lib/platform';
 
 // JSON export of the evidence for a dispute: the signed receipt, the public key and a summary.
 export async function GET(request: Request, context: RouteContext<'/api/demo-store/[accountId]/receipts/[attemptId]'>) {
   const { accountId, attemptId } = await context.params;
-  const found = await storeFor(request, accountId);
+  const found = await storeForAttempt(request, accountId, attemptId);
   if (found instanceof Response) return found;
   const receipt = found.store.receipts.get(attemptId);
   return receipt

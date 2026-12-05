@@ -1,4 +1,4 @@
-import { createOpenbuy, generateReceiptKey, type Openbuy, type SignedReceipt } from '@openbuy/merchant';
+import { createOpenbuy, generateReceiptKey, type Openbuy, type PurchaseConfirmation, type SignedReceipt } from '@openbuy/merchant';
 import { createTestAgent, type TestAgent } from '@openbuy/merchant/testing';
 import { obpRail, simulatedRail, stripeRail } from './payments/rails';
 import type { Payment, PaymentRail } from './payments/types';
@@ -22,12 +22,18 @@ export interface DemoStore {
   /** Receipts and payments by attempt id. In memory: the demo stores have no database. */
   receipts: Map<string, SignedReceipt>;
   payments: Map<string, Payment>;
+  /** What the shopper is told about each paid purchase, by attempt id. */
+  confirmations: Map<string, PurchaseConfirmation>;
+  /** The page where a shopper sees the receipt of an attempt, if this store has one. */
+  receiptPath?: (attemptId: string) => string;
   /** Money held while the person decides (Stripe authorizations), by approval id. */
   holds: Map<string, Payment>;
 }
 
 const globalForDemo = globalThis as typeof globalThis & {
-  openbuyDemoStoresV2?: Map<string, Promise<DemoStore>>;
+  openbuyDemoStores?: Map<string, Promise<DemoStore>>;
+  /** The SDK build the stores were created with. */
+  openbuySdk?: typeof createOpenbuy;
   openbuyTestAgent?: Promise<TestAgent>;
 };
 
@@ -59,6 +65,7 @@ async function createDemoStore(
   merchant: string,
   products: Product[],
   rail: PaymentRail,
+  receiptPath?: DemoStore['receiptPath'],
 ): Promise<DemoStore> {
   const agent = await createTestAgent({ origin: 'https://demo-agent.openbuy.dev', name: 'Demo agent' });
   const testAgent = await testAgentIdentity();
@@ -72,11 +79,28 @@ async function createDemoStore(
     trustedAgents: [agent.trusted({ keys: true }), testAgent.trusted({ keys: true })],
     receiptSigningKey: privateJwk,
   });
-  return { merchant, products, openbuy, rail, agent, receipts: new Map(), payments: new Map(), holds: new Map() };
+  return {
+    merchant,
+    products,
+    openbuy,
+    rail,
+    agent,
+    receipts: new Map(),
+    payments: new Map(),
+    confirmations: new Map(),
+    holds: new Map(),
+    ...(receiptPath ? { receiptPath } : {}),
+  };
 }
 
 // One store per key for the whole server process, kept across hot reloads in dev.
-const stores = (globalForDemo.openbuyDemoStoresV2 ??= new Map());
+// The stores are rebuilt whenever the SDK itself is reloaded (a new `createOpenbuy`), so a store
+// never keeps running an older build of the SDK after it was rebuilt.
+if (globalForDemo.openbuySdk !== createOpenbuy) {
+  globalForDemo.openbuySdk = createOpenbuy;
+  globalForDemo.openbuyDemoStores = new Map();
+}
+const stores = globalForDemo.openbuyDemoStores!;
 
 function storeOnce(key: string, create: () => Promise<DemoStore>): Promise<DemoStore> {
   let store = stores.get(key);
@@ -101,5 +125,5 @@ export function getShopStore(shopId: string, origin: string): Promise<DemoStore>
   const account = accountById(DEMO_ACCOUNT_ID);
   if (!shop || !account) return undefined;
   const rail = shop.rail === 'obp' ? obpRail(shop.name) : stripeRail(shop.name);
-  return storeOnce(`shop:${shop.id}`, () => createDemoStore(account.id, account.apiKey, origin, shop.name, shop.products, rail));
+  return storeOnce(`shop:${shop.id}`, () => createDemoStore(account.id, account.apiKey, origin, shop.name, shop.products, rail, (attemptId) => `/receipt/${shop.id}/${attemptId}`));
 }

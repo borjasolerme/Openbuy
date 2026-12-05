@@ -1,4 +1,13 @@
-import { type Approval, approvalResponse, type Decision, rejectResponse, type SignedReceipt } from '@openbuy/merchant';
+import {
+  type AgentGuidance,
+  type Approval,
+  approvalResponse,
+  confirmationFor,
+  type Decision,
+  guidanceFor,
+  rejectResponse,
+  type SignedReceipt,
+} from '@openbuy/merchant';
 import { locationFromHeaders } from './geo';
 import type { DemoStore } from './openbuy';
 import type { Payment } from './payments/types';
@@ -10,16 +19,43 @@ const SANDBOX_CODE = '123';
 export const clientIp = (request: Request) =>
   request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 
-const paymentJson = (payment: Payment | undefined) => (payment ? { payment } : {});
+/**
+ * What a paid answer tells the agent: the confirmation for the person (order
+ * reference, amount, receipt), and the payment's provider and status. The
+ * provider's dashboard link stays with the store: a shopper cannot open it.
+ */
+function paidJson(store: DemoStore, attemptId: string) {
+  const payment = store.payments.get(attemptId);
+  const confirmation = store.confirmations.get(attemptId);
+  return {
+    ...(confirmation ? { confirmation } : {}),
+    ...(payment ? { payment: { provider: payment.provider, status: payment.status } } : {}),
+  };
+}
+
+/** A card hold, for the agent: that the money is reserved, not the store's dashboard link. */
+const holdJson = (held: Payment | undefined) => (held ? { hold: { provider: held.provider, status: held.status } } : {});
+
+/**
+ * A payment problem, in the same shape the SDK uses for its own refusals
+ * (`guidance`), so the agent can tell the person what happened and what to do.
+ */
+const paymentProblem = (status: 502 | 503, code: string, message: string, guidance: AgentGuidance) =>
+  Response.json({ error: { code, message }, guidance }, { status });
 
 const paymentFailed = (error: unknown) =>
-  errorResponse(502, 'payment_failed', error instanceof Error ? error.message : 'The payment provider refused the payment');
+  paymentProblem(502, 'payment_failed', error instanceof Error ? error.message : 'The payment provider refused the payment', {
+    message: 'The store accepted the purchase, but the payment did not go through. Nothing was charged.',
+    action: 'retry_later',
+    next: 'Try once more in a few minutes. If it fails again, tell the person the store’s payment provider refused it.',
+    can_retry: true,
+  });
 
 /**
  * Take the money through the store's rail (simulated, OBP or Stripe), then
  * count it against the guardrails and write the signed receipt.
  */
-export async function settle(store: DemoStore, decision: Decision, approval?: Approval): Promise<SignedReceipt> {
+export async function settle(store: DemoStore, decision: Decision, origin: string, approval?: Approval): Promise<SignedReceipt> {
   const held = approval ? store.holds.get(approval.id) : undefined;
   const payment = await store.rail.pay(decision, held);
   if (approval) store.holds.delete(approval.id);
@@ -32,6 +68,15 @@ export async function settle(store: DemoStore, decision: Decision, approval?: Ap
     ...(approval ? { approval, scaProof: `demo-bank-code:${approval.id}` } : {}),
   });
   store.receipts.set(decision.attemptId, receipt);
+  // What the shopper is told: an order reference they can use, and where their receipt is.
+  store.confirmations.set(
+    decision.attemptId,
+    confirmationFor(receipt, {
+      paidWith: store.rail.paidWith,
+      ...(store.receiptPath ? { receiptUrl: new URL(store.receiptPath(decision.attemptId), origin).href } : {}),
+      ...(payment.receiptUrl ? { providerReceiptUrl: payment.receiptUrl } : {}),
+    }),
+  );
   return receipt;
 }
 
@@ -63,7 +108,7 @@ export async function handleCheckout(store: DemoStore, request: Request, basePat
     amount: product.price * count, // always the store's price, never one sent by the agent
     body,
     ip: clientIp(request),
-    description: store.rail.id === 'simulated' ? what : `${what} · ${store.merchant}`,
+    description: what,
     location: locationFromHeaders(request.headers),
   });
 
@@ -71,7 +116,14 @@ export async function handleCheckout(store: DemoStore, request: Request, basePat
 
   // Refusals need no payment provider; anything that would take money does.
   const notReady = store.rail.missingSetup();
-  if (notReady) return errorResponse(503, 'payments_not_configured', notReady);
+  if (notReady) {
+    return paymentProblem(503, 'payments_not_configured', notReady, {
+      message: `${store.merchant} cannot take payments right now: its payment provider is not set up. Nothing was charged.`,
+      action: 'ask_person',
+      next: 'Tell the person this store cannot be paid at the moment. Retrying will not help until the store fixes it.',
+      can_retry: false,
+    });
+  }
 
   if (decision.outcome === 'needs_approval') {
     const approval = await store.openbuy.requestApproval(decision);
@@ -93,19 +145,20 @@ export async function handleCheckout(store: DemoStore, request: Request, basePat
         approval_id: approval.id,
         expires_at: approval.expiresAt,
         poll: `${basePath}/checkout/${approval.id}`,
-        ...(held ? { hold: held } : {}),
+        ...holdJson(held),
+        guidance: guidanceFor(decision),
       },
       { status: 202 },
     );
   }
 
   try {
-    const receipt = await settle(store, decision);
+    const receipt = await settle(store, decision, new URL(request.url).origin);
     return Response.json({
       status: 'approved',
       receipt_id: receipt.receipt.id,
       attempt_id: decision.attemptId,
-      ...paymentJson(store.payments.get(decision.attemptId)),
+      ...paidJson(store, decision.attemptId),
     });
   } catch (error) {
     return paymentFailed(error);
@@ -123,7 +176,7 @@ export async function approvalStatusResponse(store: DemoStore, approvalId: strin
         status: 'approved',
         receipt_id: receipt.receipt.id,
         attempt_id: approval.attemptId,
-        ...paymentJson(store.payments.get(approval.attemptId)),
+        ...paidJson(store, approval.attemptId),
       })
     : approvalResponse(approval);
 }
@@ -164,10 +217,10 @@ export async function answerApproval(store: DemoStore, request: Request): Promis
   // Pay only on a fresh Yes: an approval answered earlier, or expired, is returned unchanged.
   if (!store.receipts.has(approval.attemptId)) {
     try {
-      await settle(store, approval.decision, approval);
+      await settle(store, approval.decision, new URL(request.url).origin, approval);
     } catch (error) {
       return paymentFailed(error);
     }
   }
-  return Response.json({ id: approval.id, status: approval.status, ...paymentJson(store.payments.get(approval.attemptId)) });
+  return Response.json({ id: approval.id, status: approval.status, ...paidJson(store, approval.attemptId) });
 }

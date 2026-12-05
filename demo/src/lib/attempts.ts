@@ -73,6 +73,17 @@ export interface Attempt {
 
 export const OUTCOMES: Outcome[] = ['paid', 'needs_approval', 'blocked', 'rejected'];
 
+/**
+ * Where an attempt stands now. A purchase that needed the person's OK starts
+ * as `needs_approval` and ends as `paid` (they said yes) or `rejected` (they
+ * said no, or did not answer). The globe and the totals use this, so both
+ * change when the answer arrives.
+ */
+export function currentOutcome(attempt: Pick<Attempt, 'outcome' | 'approval'>): Outcome {
+  if (attempt.outcome !== 'needs_approval' || !attempt.approval || attempt.approval === 'pending') return attempt.outcome;
+  return attempt.approval === 'approved' ? 'paid' : 'rejected';
+}
+
 /** A purchase (checkout with an amount): what the globe draws and the totals count. */
 export const isCheckout = (attempt: Pick<Attempt, 'stage' | 'amount'>): attempt is Attempt & { amount: number } =>
   (attempt.stage ?? 'checkout') === 'checkout' && attempt.amount !== undefined;
@@ -104,7 +115,7 @@ export const CHECK_LABEL: Record<string, string> = {
   identity: 'Who is the agent',
   stage: 'Stage',
   rules: 'Guardrails',
-  risk: 'Risk',
+  review: 'Review',
 };
 
 /** Server-sent event names on /api/stores/[storeId]/attempts/stream. */

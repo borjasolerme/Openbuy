@@ -24,7 +24,7 @@ const FILTERS: { id: Filter; label: string; match: (a: Attempt) => boolean }[] =
 
 /** What is happening in the store: every attempt its SDK reported. */
 export function Activity() {
-  const { store, attempts } = useAttempts();
+  const { attempts } = useAttempts();
   const [filter, setFilter] = useState<Filter>('all');
   const counts = useMemo(
     () => Object.fromEntries(FILTERS.map((f) => [f.id, (attempts ?? []).filter(f.match).length])) as Record<Filter, number>,
@@ -38,8 +38,8 @@ export function Activity() {
           <Stack gap="xxs">
             <Text weight="medium">Log of every attempt</Text>
             <Text size="xs" tone="tertiary">
-              The same log as the globe, live: every request your stores reported through the SDK
-              {store?.simulated ? ', plus the demo store’s simulated traffic' : ''}. Click one for its details.
+              The same log as the globe, live: every request your stores reported through the SDK. Click one for its
+              details.
             </Text>
           </Stack>
           <Stack as="div" direction="row" gap="xxs" wrap role="group" aria-label="Filter attempts">

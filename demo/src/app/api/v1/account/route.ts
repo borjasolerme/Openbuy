@@ -1,6 +1,8 @@
 import { connection } from 'next/server';
 import { cityByName } from '@/lib/cities';
-import { accountFromRequest, connectionOf, errorResponse, setProfile, unauthorized, type Account } from '@/lib/platform';
+import { REVIEW_MODES } from '@openbuy/merchant';
+import { accountFromRequest, connectionOf, errorResponse, setProfile, setReviewMode, unauthorized, type Account } from '@/lib/platform';
+import { reviewModelName } from '@/lib/review-model';
 
 const MAX_NAME = 60;
 
@@ -9,11 +11,13 @@ const view = (account: Account) => ({
   email: account.email,
   createdAt: account.createdAt,
   profile: account.profile ?? {},
+  review: { mode: account.review ?? 'off', model: reviewModelName() },
   connection: connectionOf(account.id),
 });
 
 // The dashboard's Settings. GET: the account, its store profile and whether its
 // SDK is connected. PUT { storeName, city }: save the store profile.
+// PUT { review }: switch the decision model for unclear checkouts (off, advise, decide).
 export async function GET(request: Request) {
   await connection();
   const account = accountFromRequest(request);
@@ -24,7 +28,13 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   const account = accountFromRequest(request);
   if (!account) return unauthorized();
-  const body = (await request.json().catch(() => ({}))) as { storeName?: unknown; city?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { storeName?: unknown; city?: unknown; review?: unknown };
+  if ('review' in body) {
+    const mode = REVIEW_MODES.find((m) => m === body.review);
+    if (!mode) return errorResponse(400, 'bad_request', `review: one of ${REVIEW_MODES.join(', ')}`);
+    const saved = setReviewMode(account.id, mode);
+    return saved ? Response.json(view(saved)) : unauthorized();
+  }
   const storeName = typeof body.storeName === 'string' ? body.storeName.trim() : '';
   const city = typeof body.city === 'string' ? body.city : '';
   if (storeName.length > MAX_NAME) return errorResponse(400, 'bad_request', `Store name: at most ${MAX_NAME} characters`);

@@ -17,6 +17,8 @@ type Purchase = {
   item: string;
   amount_eur: number;
   status: 'paid' | 'pending' | 'released';
+  reference?: string;
+  receiptUrl?: string;
 };
 type WalletView = { budget_eur: number; spent_eur: number; reserved_eur: number; available_eur: number; purchases: Purchase[] };
 
@@ -92,7 +94,7 @@ export function AgentPlayground() {
       </aside>
 
       {sessionId ? (
-        <Chat key={sessionId} sessionId={sessionId} stores={stores} />
+        <Chat key={sessionId} sessionId={sessionId} stores={stores} onStartOver={startOver} />
       ) : (
         <div {...stylex.props(styles.main)} />
       )}
@@ -100,7 +102,7 @@ export function AgentPlayground() {
   );
 }
 
-function Chat({ sessionId, stores }: { sessionId: string; stores: Store[] }) {
+function Chat({ sessionId, stores, onStartOver }: { sessionId: string; stores: Store[]; onStartOver: () => void }) {
   const [input, setInput] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
   const { apiKey } = useAccount();
@@ -143,7 +145,13 @@ function Chat({ sessionId, stores }: { sessionId: string; stores: Store[] }) {
   return (
     <div {...stylex.props(styles.main)}>
       <div {...stylex.props(styles.topBar)}>
-        <span />
+        {/* The sidebar holds "New chat" on wide screens; when it is hidden, the button moves here. */}
+        <span>
+          <button type="button" aria-label="New chat" onClick={onStartOver} {...stylex.props(styles.newChat, styles.newChatCompact)}>
+            <span aria-hidden>+</span>
+            <span {...stylex.props(styles.newChatLabel)}>New chat</span>
+          </button>
+        </span>
         <span {...stylex.props(styles.agentPill)}>
           <Orb palette="ember" size="xs" xstyle={styles.pillOrb} />
           Shopping agent
@@ -281,6 +289,18 @@ function WalletChip({ sessionId }: { sessionId: string }) {
                     <Text size="sm">{p.item}</Text>
                     <Text size="xs" tone="tertiary">
                       {p.shop}, {eur(p.amount_eur)}
+                      {p.reference ? (
+                        <>
+                          {' · '}
+                          {p.receiptUrl ? (
+                            <a href={p.receiptUrl} target="_blank" rel="noreferrer" {...stylex.props(styles.link)}>
+                              {p.reference}
+                            </a>
+                          ) : (
+                            p.reference
+                          )}
+                        </>
+                      ) : null}
                     </Text>
                   </span>
                   <Badge tone={PURCHASE_STATUS[p.status].tone}>{PURCHASE_STATUS[p.status].label}</Badge>
@@ -347,14 +367,10 @@ const RESULT_TONE: Record<string, BadgeTone> = {
   payment_problem: 'danger',
 };
 
-/** One tool call, in plain words; for purchases, the result and the payment. */
+/** One tool call, in plain words; for a paid purchase, the order reference linked to its receipt. */
 function ToolLine({ name, state, output }: { name: string; state: string; output: unknown }) {
-  const result = (output ?? {}) as {
-    result?: string;
-    payment?: { ref: string; url?: string };
-    card_hold?: { ref: string; url?: string };
-  };
-  const payment = result.payment ?? result.card_hold;
+  const result = (output ?? {}) as { result?: string; confirmation?: { reference: string; receipt_url?: string } };
+  const confirmation = result.confirmation;
   const running = state === 'input-streaming' || state === 'input-available';
   return (
     <div {...stylex.props(styles.tool)}>
@@ -362,13 +378,13 @@ function ToolLine({ name, state, output }: { name: string; state: string; output
       {running ? <span>…</span> : null}
       {state === 'output-error' ? <Badge tone="danger">error</Badge> : null}
       {result.result ? <Badge tone={RESULT_TONE[result.result] ?? 'neutral'}>{result.result.replace('_', ' ')}</Badge> : null}
-      {payment ? (
-        payment.url ? (
-          <a href={payment.url} target="_blank" rel="noreferrer" {...stylex.props(styles.link)}>
-            {payment.ref}
+      {confirmation ? (
+        confirmation.receipt_url ? (
+          <a href={confirmation.receipt_url} target="_blank" rel="noreferrer" {...stylex.props(styles.link)}>
+            Receipt {confirmation.reference}
           </a>
         ) : (
-          <span>{payment.ref}</span>
+          <span>{confirmation.reference}</span>
         )
       ) : null}
     </div>
@@ -419,6 +435,13 @@ const styles = stylex.create({
     borderRadius: radii.lg,
     cursor: 'pointer',
   },
+  newChatCompact: {
+    display: { default: 'inline-flex', [media.md]: 'none' },
+    backgroundColor: { default: colors.fill, ':hover': colors.fillHover },
+    borderRadius: radii.full,
+  },
+  // On a phone the top bar has no room for the words: the plus stays, with its accessible name.
+  newChatLabel: { display: { default: 'inline', '@media (max-width: 480px)': 'none' } },
   agentRow: {
     display: 'flex',
     alignItems: 'center',

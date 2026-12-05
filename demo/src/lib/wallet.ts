@@ -14,8 +14,10 @@ export interface WalletEntry {
   /** paid: money moved. pending: waiting for the person's OK, reserved. released: declined or expired. */
   status: 'paid' | 'pending' | 'released';
   provider?: string;
-  paymentRef?: string;
-  paymentUrl?: string;
+  /** The order reference the person can quote to the store, once paid. */
+  reference?: string;
+  /** Where the person can open the receipt, once paid. */
+  receiptUrl?: string;
   at: string;
 }
 

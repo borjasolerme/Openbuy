@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Badge, Button, Card, Code, Field, Heading, Stack, Text } from '@/components/ui';
+import type { ReviewMode } from '@openbuy/merchant';
 import { CITIES } from '@/lib/cities';
 import { MERCHANT } from '@/lib/products';
 import type { ConnectionStatus, StoreProfile } from '@/lib/platform';
@@ -17,6 +18,8 @@ interface AccountView {
   email: string;
   createdAt: string;
   profile: StoreProfile;
+  /** The decision model for unclear checkouts: its mode, and which model answers (null: none set up). */
+  review: { mode: ReviewMode; model: string | null };
   connection: ConnectionStatus;
 }
 
@@ -65,6 +68,7 @@ export function Settings() {
     <div {...stylex.props(styles.grid)}>
       <StoreCard />
       <ConnectionCard connection={info.connection} now={now} />
+      <ReviewCard review={info.review} onSaved={setInfo} />
       <KeyCard />
       <Card>
         <Stack gap="md">
@@ -140,6 +144,75 @@ function StoreCard() {
           ) : null}
         </Stack>
       </form>
+    </Card>
+  );
+}
+
+const REVIEW_MODES: { mode: ReviewMode; label: string; what: string }[] = [
+  { mode: 'off', label: 'Off', what: 'The person is asked in every unclear case.' },
+  { mode: 'advise', label: 'Advise', what: 'The model’s answer is shown on each payment. Nothing else changes.' },
+  {
+    mode: 'decide',
+    label: 'Decide',
+    what: 'No sign of abuse: paid without asking. Clear signs: refused. Otherwise the person is asked.',
+  },
+];
+
+/**
+ * Optional: a decision model for the checkouts your guardrails send to the
+ * person. Saved with the account, so the store's SDK picks it up like the
+ * guardrails, with no deploy and no model key in the store.
+ */
+function ReviewCard({ review, onSaved }: { review: AccountView['review']; onSaved: (info: AccountView) => void }) {
+  const { headers } = useAccount();
+  const [error, setError] = useState('');
+
+  async function choose(mode: ReviewMode) {
+    setError('');
+    const response = await fetch('/api/v1/account', { method: 'PUT', headers, body: JSON.stringify({ review: mode }) });
+    if (!response.ok) return setError('Could not save. Try again.');
+    onSaved((await response.json()) as AccountView);
+  }
+
+  return (
+    <Card>
+      <Stack gap="md">
+        <CardTitle
+          title="Decision model (optional)"
+          hint="For purchases your guardrails neither allow nor block. It never changes what they already decided."
+        />
+        <div role="radiogroup" aria-label="Decision model" {...stylex.props(styles.options)}>
+          {REVIEW_MODES.map((option) => (
+            <label key={option.mode} {...stylex.props(styles.option, review.mode === option.mode && styles.optionOn)}>
+              <input
+                type="radio"
+                name="review-mode"
+                value={option.mode}
+                checked={review.mode === option.mode}
+                onChange={() => void choose(option.mode)}
+                {...stylex.props(styles.radio)}
+              />
+              <span {...stylex.props(styles.optionText)}>
+                <span {...stylex.props(styles.label)}>{option.label}</span>
+                <Text as="span" size="sm" tone="secondary">
+                  {option.what}
+                </Text>
+              </span>
+            </label>
+          ))}
+        </div>
+        <dl {...stylex.props(styles.rows)}>
+          <Row label="Model">{review.model ?? 'None set up on this Openbuy server. The person is asked, as with Off.'}</Row>
+          <Row label="It answers">How likely the purchase is abuse or a mistake. Your thresholds decide what happens.</Row>
+          <Row label="It can">Pay without asking only when the amount was the doubt and the agent is verified.</Row>
+          <Row label="It cannot">Raise a limit, unblock a purchase, or approve an agent that sent no signature.</Row>
+        </dl>
+        {error ? (
+          <Text size="sm" tone="danger" role="alert">
+            {error}
+          </Text>
+        ) : null}
+      </Stack>
     </Card>
   );
 }
@@ -282,6 +355,35 @@ const styles = stylex.create({
     borderColor: { default: colors.border, ':hover': colors.borderStrong, ':focus': colors.borderFocus },
     borderRadius: radii.lg,
     outlineStyle: 'none',
+  },
+  options: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: space.xs,
+  },
+  option: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: space.sm,
+    padding: space.sm,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: { default: colors.border, ':hover': colors.borderStrong },
+    borderRadius: radii.lg,
+    cursor: 'pointer',
+  },
+  optionOn: {
+    borderColor: colors.borderFocus,
+    backgroundColor: colors.fill,
+  },
+  optionText: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+  },
+  radio: {
+    marginTop: '3px',
+    accentColor: colors.emphasis,
   },
   key: {
     alignSelf: 'flex-start',

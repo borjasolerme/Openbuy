@@ -21,6 +21,7 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | `GET`, `PUT /api/v1/policy` | API key | The account's guardrails. The SDK reads them; the dashboard saves them |
 | `POST /api/v1/policy/preview` | Open | Checks a draft without saving it, so the editor can show mistakes |
 | `GET`, `POST /api/v1/events` | API key | Decisions and approvals: reported by the SDK, read by the dashboard |
+| `POST /api/v1/review` | API key | `{ signals }` → `{ model, probabilities }`: the decision model for an unclear checkout, asked by the SDK when Settings switch it on |
 | `/api/demo-store/{accountId}/products` | Open | The demo store's catalogue |
 | `/api/demo-store/{accountId}/checkout` | Open | `POST { productId }`: the demo store's checkout, run by the SDK |
 | `/api/demo-store/{accountId}/checkout/{id}` | Open | `GET`: poll an approval. 202, 200 with the receipt, or 402 |
@@ -28,6 +29,8 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 | `/api/demo-store/{accountId}/receipts/{id}` | Open (demo) | Dispute evidence (signed receipt) for an attempt |
 | `GET /api/shops` | Open | The agent's four stores, how each is paid, and whether its payments are set up |
 | `/api/shops/{shopId}/products`, `/checkout`, `/checkout/{id}`, `/approvals` | Open (demo) | A store run by the SDK; the money moves through OBP or Stripe. Connected to `acct_demo` |
+| `/receipt/{shopId}/{attemptId}` | Anyone with the link | The shopper's receipt page: the purchase, the signature check, download |
+| `GET /api/shops/{shopId}/receipts/{attemptId}` | Anyone with the link | The confirmation, the signed receipt and whether its signature is valid |
 | `POST /api/shops/{stripe store}/webhook` | Stripe signature | Stripe test-mode events (`npm run stripe:listen -w @openbuy/demo`) |
 | `POST`, `GET /api/agent/chat` | API key | The agent's chat (AI SDK stream) and its history from memory. Spends OpenRouter credit |
 | `GET`, `DELETE /api/agent/wallet` | API key | The agent's wallet for a chat session; DELETE starts over |
@@ -87,9 +90,10 @@ with the receipt after a Yes, `402` after a No or 10 minutes without an answer.
 
 **The shopping agent.** `/agent` talks to a Mastra agent whose tools send the
 same requests a real agent would, signed with Web Bot Auth as "Openbuy shopping
-agent" (the SDK's test agent, trusted by every store). On localhost there are no
-CDN geolocation headers, so it adds Vercel-style ones from a few cities agents
-run in, for the globe.
+agent" (the SDK's test agent, trusted by every store). It passes on where the
+person chatting with it is, the way a CDN would, so the purchase is drawn from
+there on the globe. On localhost that is the location of the server's own
+public IP, looked up once an hour.
 
 **What is simulated.** The shopper: their bank app is the notification in the
 chat (sandbox code `123`), and their money is the agent's wallet plus an OBP

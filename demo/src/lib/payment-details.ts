@@ -31,7 +31,10 @@ export function paymentFromDecision(event: DecisionEvent, accountId: string, app
     agent: event.agent,
     agentOrigin: event.agentOrigin ?? null,
     verified: event.agentStatus === 'verified',
-    productName: event.description ?? (event.stage === 'checkout' ? 'Checkout' : `${event.stage[0]?.toUpperCase()}${event.stage.slice(1)}`),
+    // An account can have several stores: say which one, next to what was bought.
+    productName:
+      (event.description ?? (event.stage === 'checkout' ? 'Checkout' : `${event.stage[0]?.toUpperCase()}${event.stage.slice(1)}`)) +
+      (event.store ? ` · ${event.store}` : ''),
     ...(event.amount === undefined ? {} : { amount: event.amount }),
     currency: event.currency,
     stage: event.stage,

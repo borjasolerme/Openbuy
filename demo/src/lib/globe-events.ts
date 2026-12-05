@@ -1,7 +1,7 @@
 import type { ApprovalEvent, DecisionEvent } from '@openbuy/merchant';
-import { recordAttempt, updateAttempt } from './attempts.server';
+import { claimLoad, recordAttempt, updateAttempt } from './attempts.server';
 import { paymentFromDecision } from './payment-details';
-import type { Account } from './platform';
+import { type Account, listAccounts, listEvents } from './platform';
 import { DEMO_STORE, storeIdForEmail } from './stores';
 
 /**
@@ -23,3 +23,22 @@ export function recordOnGlobe(account: Account, event: DecisionEvent): void {
 export function recordApprovalOnGlobe(account: Account, event: ApprovalEvent): void {
   updateAttempt(storeIdForEmail(account.email), (attempt) => attempt.attemptId === event.attemptId, { approval: event.status });
 }
+
+/**
+ * The attempt log is kept in memory, so it is empty after a restart. Before a
+ * store's log is first read, or first written to, refill it from the events
+ * its account's SDK reported, which the platform keeps on disk. Oldest first,
+ * so each answer from the person lands on its attempt.
+ */
+export function loadAttempts(storeId: string): void {
+  if (!claimLoad(storeId)) return;
+  const account = listAccounts().find((a) => storeIdForEmail(a.email) === storeId);
+  if (!account) return;
+  for (const event of [...listEvents(account.id, 500)].reverse()) {
+    if (event.type === 'decision') recordOnGlobe(account, event);
+    else recordApprovalOnGlobe(account, event);
+  }
+}
+
+/** The same, for an account that is about to report an event: call it before the event is stored. */
+export const loadAttemptsOf = (account: Account) => loadAttempts(storeIdForEmail(account.email));

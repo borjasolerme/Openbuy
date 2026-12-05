@@ -4,6 +4,7 @@ import { RequestContext } from '@mastra/core/request-context';
 import { createUIMessageStreamResponse } from 'ai';
 import { mastra } from '@/mastra';
 import type { ShoppingContext } from '@/mastra/tools/shopping';
+import { locationOfRequest } from '@/lib/geo';
 import { errorResponse, unauthorized } from '@/lib/platform';
 import { agentSession } from '../session';
 
@@ -25,6 +26,9 @@ export async function POST(request: Request) {
   const requestContext = new RequestContext<ShoppingContext>();
   requestContext.set('origin', new URL(request.url).origin);
   requestContext.set('sessionId', session.key);
+  // Where the person is: the stores report it with each decision, and the dashboard's globe draws it.
+  const location = await locationOfRequest(request);
+  if (location) requestContext.set('location', location);
 
   const stream = await handleChatStream({
     mastra,

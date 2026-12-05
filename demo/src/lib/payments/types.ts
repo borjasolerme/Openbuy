@@ -7,8 +7,10 @@ export interface Payment {
   ref: string;
   /** The provider's status, e.g. COMPLETED (OBP) or succeeded / requires_capture (Stripe). */
   status: string;
-  /** Where to see it in the provider's dashboard, when there is one. */
+  /** Where the store owner sees it in the provider's dashboard. Never sent to the shopper: they cannot open it. */
   url?: string;
+  /** The provider's own receipt for the customer, when it has one (Stripe's hosted receipt). */
+  receiptUrl?: string;
 }
 
 /**
@@ -21,6 +23,8 @@ export interface PaymentRail {
   id: Payment['provider'];
   /** Shown to people: "Open Bank Project sandbox", "Stripe test mode". */
   label: string;
+  /** How the shopper would say they paid: "bank transfer", "card". */
+  paidWith: string;
   /** Null when the rail can be used, else what is missing (e.g. an env var). */
   missingSetup(): string | null;
   /** Reserve the money while the person decides. Rails without holds leave it out. */

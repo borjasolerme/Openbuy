@@ -18,26 +18,44 @@ export function locationFromHeaders(headers: Headers): RequestLocation | undefin
   return undefined;
 }
 
-/**
- * SIMULATED LOCATION: on localhost there are no CDN geolocation headers, so
- * the demo's agent says where it runs with Vercel-style headers, picked from
- * a few cities agents run in. A real request gets them from the CDN.
- */
-const AGENT_CITIES = [
-  { city: 'San Francisco', country: 'US', lat: 37.77, lon: -122.42 },
-  { city: 'New York', country: 'US', lat: 40.71, lon: -74.01 },
-  { city: 'London', country: 'GB', lat: 51.51, lon: -0.13 },
-  { city: 'Berlin', country: 'DE', lat: 52.52, lon: 13.4 },
-  { city: 'Madrid', country: 'ES', lat: 40.42, lon: -3.7 },
-  { city: 'Tokyo', country: 'JP', lat: 35.68, lon: 139.69 },
-];
-
-export function simulatedAgentLocationHeaders(): Record<string, string> {
-  const place = AGENT_CITIES[Math.floor(Math.random() * AGENT_CITIES.length)]!;
+/** The same location as CDN-style headers, for a request made on the person's behalf. */
+export function locationHeaders(place: RequestLocation): Record<string, string> {
   return {
     'x-vercel-ip-country': place.country,
-    'x-vercel-ip-city': encodeURIComponent(place.city),
+    ...(place.city ? { 'x-vercel-ip-city': encodeURIComponent(place.city) } : {}),
     'x-vercel-ip-latitude': String(place.lat),
     'x-vercel-ip-longitude': String(place.lon),
   };
+}
+
+const globalForGeo = globalThis as typeof globalThis & { openbuyOwnLocation?: { at: number; place: Promise<RequestLocation | undefined> } };
+const OWN_LOCATION_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * Where this machine is, from its public IP. Development only: on localhost a
+ * request arrives from 127.0.0.1 with no CDN headers, so there is nothing to
+ * locate. One lookup per hour at a public geo-IP service; the service sees
+ * the IP only because the request comes from it, and nothing else is sent.
+ */
+function ownLocation(): Promise<RequestLocation | undefined> {
+  const cached = globalForGeo.openbuyOwnLocation;
+  if (cached && Date.now() - cached.at < OWN_LOCATION_TTL_MS) return cached.place;
+  const place = fetch('https://ipwho.is/', { signal: AbortSignal.timeout(4_000) })
+    .then((r) => r.json() as Promise<{ success?: boolean; city?: string; country_code?: string; latitude?: number; longitude?: number }>)
+    .then((d) =>
+      d.success && d.country_code && typeof d.latitude === 'number' && typeof d.longitude === 'number'
+        ? { country: d.country_code, lat: d.latitude, lon: d.longitude, ...(d.city ? { city: d.city } : {}) }
+        : undefined,
+    )
+    .catch(() => undefined);
+  globalForGeo.openbuyOwnLocation = { at: Date.now(), place };
+  return place;
+}
+
+/**
+ * Where the person using the app is: the CDN's headers in production, and in
+ * development the location of this machine's public IP.
+ */
+export async function locationOfRequest(request: Request): Promise<RequestLocation | undefined> {
+  return locationFromHeaders(request.headers) ?? (process.env.NODE_ENV === 'production' ? undefined : await ownLocation());
 }

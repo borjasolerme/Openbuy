@@ -2,8 +2,8 @@
 
 import { useMemo } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { Badge, Card, Heading, Stack, Tag, Text } from '@/components/ui';
-import { isCheckout, OUTCOME_LABEL, OUTCOMES, type Attempt, type Outcome } from '@/lib/attempts';
+import { Badge, Card, Heading, Stack, Text } from '@/components/ui';
+import { currentOutcome, isCheckout, OUTCOME_LABEL, OUTCOMES, type Attempt, type Outcome } from '@/lib/attempts';
 import { formatEur } from '@/lib/products';
 import { colors, fontSizes, media, radii, space } from '@/styles/tokens.stylex';
 import { AttemptList } from './AttemptList';
@@ -37,7 +37,6 @@ export function StoreDashboard() {
             </Text>
           </Stack>
           <Stack direction="row" gap="xs" align="center" wrap>
-            {store.simulated ? <Tag>Simulated data</Tag> : null}
             <Badge tone={connection === 'live' ? 'success' : 'neutral'} dot>
               {connection === 'live' ? 'Live' : connection === 'connecting' ? 'Connecting' : 'Reconnecting'}
             </Badge>
@@ -119,8 +118,9 @@ function summarize(list: (Attempt & { amount: number })[]) {
   const byCountry = new Map<string, { city: string; n: number }>();
   let paidVolume = 0;
   for (const a of recent) {
-    counts[a.outcome]++;
-    if (a.outcome === 'paid') paidVolume += a.amount;
+    const outcome = currentOutcome(a); // an approved purchase counts as paid, not as waiting
+    counts[outcome]++;
+    if (outcome === 'paid') paidVolume += a.amount;
     const c = byCountry.get(a.from.country) ?? { city: a.from.city, n: 0 };
     c.n++;
     byCountry.set(a.from.country, c);

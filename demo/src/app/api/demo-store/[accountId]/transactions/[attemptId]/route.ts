@@ -1,6 +1,6 @@
 import type { Approval, Decision } from '@openbuy/merchant';
 import { connection } from 'next/server';
-import { storeFor } from '@/lib/demo-route';
+import { storeForAttempt } from '@/lib/demo-route';
 import { errorResponse, listEvents } from '@/lib/platform';
 
 // Everything logged for one transaction, as JSON (the payment details panel's
@@ -28,7 +28,7 @@ function withoutDecision(approval: Approval): Omit<Approval, 'decision'> {
 export async function GET(request: Request, context: RouteContext<'/api/demo-store/[accountId]/transactions/[attemptId]'>) {
   await connection(); // live data: never prerender
   const { accountId, attemptId } = await context.params;
-  const found = await storeFor(request, accountId);
+  const found = await storeForAttempt(request, accountId, attemptId);
   if (found instanceof Response) return found;
   const { openbuy, receipts } = found.store;
 

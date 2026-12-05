@@ -6,6 +6,7 @@ import { paymentDescription, type Payment, type PaymentRail } from './types';
 export const simulatedRail: PaymentRail = {
   id: 'simulated',
   label: 'Simulated',
+  paidWith: 'a simulated payment',
   missingSetup: () => null,
   pay: async (decision) => ({ provider: 'simulated', ref: `simulated_${decision.attemptId.slice(0, 8)}`, status: 'succeeded' }),
 };
@@ -31,12 +32,17 @@ export function stripe(): Stripe {
   return (stripeClient ??= new Stripe(process.env.STRIPE_SECRET_KEY!, { appInfo: { name: 'Openbuy demo', url: 'https://openbuy.dev' } }));
 }
 
-const stripePayment = (intent: Stripe.PaymentIntent): Payment => ({
-  provider: 'stripe',
-  ref: intent.id,
-  status: intent.status,
-  url: `https://dashboard.stripe.com/test/payments/${intent.id}`,
-});
+const stripePayment = (intent: Stripe.PaymentIntent): Payment => {
+  // Once charged, Stripe hosts a receipt the customer can open (the charge is expanded below).
+  const charge = typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+  return {
+    provider: 'stripe',
+    ref: intent.id,
+    status: intent.status,
+    url: `https://dashboard.stripe.com/test/payments/${intent.id}`,
+    ...(charge?.receipt_url ? { receiptUrl: charge.receipt_url } : {}),
+  };
+};
 
 function createStripeIntent(decision: Parameters<PaymentRail['pay']>[0], merchant: string, capture: 'automatic' | 'manual') {
   return stripe().paymentIntents.create(
@@ -50,6 +56,7 @@ function createStripeIntent(decision: Parameters<PaymentRail['pay']>[0], merchan
       confirm: true,
       capture_method: capture,
       description: paymentDescription(decision, merchant),
+      expand: ['latest_charge'],
       metadata: {
         openbuy_attempt_id: decision.attemptId,
         openbuy_agent: decision.agent.status === 'verified' ? decision.agent.name : 'unverified',
@@ -64,12 +71,13 @@ export function stripeRail(merchant: string): PaymentRail {
   return {
     id: 'stripe',
     label: 'Stripe test mode',
+    paidWith: 'card',
     missingSetup: stripeSetupProblem,
     hold: async (decision) => stripePayment(await createStripeIntent(decision, merchant, 'manual')),
     pay: async (decision, held) =>
       stripePayment(
         held
-          ? await stripe().paymentIntents.capture(held.ref, {}, { idempotencyKey: `openbuy-capture-${decision.attemptId}` })
+          ? await stripe().paymentIntents.capture(held.ref, { expand: ['latest_charge'] }, { idempotencyKey: `openbuy-capture-${decision.attemptId}` })
           : await createStripeIntent(decision, merchant, 'automatic'),
       ),
     release: async (held) => {
@@ -97,6 +105,7 @@ export function obpRail(merchant: string): PaymentRail {
   return {
     id: 'obp',
     label: 'Open Bank Project sandbox',
+    paidWith: 'bank transfer',
     missingSetup: obpSetupProblem,
     pay: async (decision) => {
       const problem = obpSetupProblem();
