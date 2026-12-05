@@ -2,7 +2,6 @@ import { connection } from 'next/server';
 import { settle } from '@/lib/checkout';
 import { storeFor } from '@/lib/demo-route';
 import { errorResponse } from '@/lib/platform';
-import { MERCHANT } from '@/lib/products';
 
 /** The demo bank's challenge code (the diagram's "sandbox: 123"). */
 const SANDBOX_CODE = '123';
@@ -18,7 +17,7 @@ export async function GET(request: Request, context: RouteContext<'/api/demo-sto
     approvals: approvals.map((a) => ({
       id: a.id,
       status: a.status,
-      merchant: MERCHANT,
+      merchant: found.store.openbuy.merchantName(), // from Settings, else the code's name
       amount: a.decision.intent.amount ?? 0,
       agent: a.decision.agent.status === 'verified' ? a.decision.agent.name : 'Unknown agent',
       expiresAt: a.expiresAt,

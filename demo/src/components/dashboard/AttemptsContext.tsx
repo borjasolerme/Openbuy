@@ -3,7 +3,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { currentUser, type User } from '@/lib/auth';
 import { STREAM_EVENT, type Attempt } from '@/lib/attempts';
+import { cityByName } from '@/lib/cities';
 import { storeForUser, type Store } from '@/lib/stores';
+import { useAccount } from './AccountContext';
 
 const KEEP = 500;
 
@@ -34,7 +36,18 @@ export function AttemptsProvider({ children }: { children: ReactNode }) {
   // The session lives in localStorage: read it as an external store. The
   // snapshot is a string so it stays referentially stable between reads.
   const session = useSyncExternalStore(subscribeToSession, readSession, () => null);
-  const store = useMemo<Store | null>(() => (session ? storeForUser(JSON.parse(session) as User) : null), [session]);
+  const { profile } = useAccount();
+  // The store's name and location come from Settings when set.
+  const store = useMemo<Store | null>(() => {
+    if (!session) return null;
+    const base = storeForUser(JSON.parse(session) as User);
+    const city = cityByName(profile.city);
+    return {
+      ...base,
+      ...(profile.storeName ? { name: profile.storeName } : {}),
+      ...(city ? { city: city.city, country: city.country, lat: city.lat, lon: city.lon } : {}),
+    };
+  }, [session, profile.storeName, profile.city]);
   const [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
 
