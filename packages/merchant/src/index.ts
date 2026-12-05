@@ -27,6 +27,7 @@ export type { Approval, ApprovalStatus } from './approvals.ts';
 export type {
   AgentIdentity,
   CheckoutIntent,
+  Buyer,
   CheckResult,
   Decision,
   IdentityProtocol,
@@ -52,6 +53,7 @@ export { jwkThumbprint } from './signatures/keys.ts';
 // Mandates and checkout protocols (AP2, ACP, Stripe Shared Payment Tokens)
 export { readAp2Mandates } from './protocols/ap2.ts';
 export { mandateFromAcpAllowance, mandateFromStripeSpt, readAcpRequest } from './protocols/acp.ts';
+export { readBuyer } from './protocols/index.ts';
 export type { AcpRequestInfo } from './protocols/acp.ts';
 
 // Protocol reference: names, owners, links and support level

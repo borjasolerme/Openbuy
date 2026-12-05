@@ -7,7 +7,8 @@
  * it only runs while someone is watching the dashboard.
  */
 import { decideCheckout, DEFAULT_POLICY } from '@openbuy/merchant';
-import type { Attempt, AttemptOrigin, Outcome } from './attempts';
+import type { ApprovalStatus, Attempt, AttemptBuyer, AttemptCheck, AttemptOrigin, Outcome } from './attempts';
+import { formatEur } from './products';
 import { PRODUCTS } from './products';
 import { isSimulatedStore } from './stores';
 
@@ -53,6 +54,21 @@ export function recordAttempt(input: Omit<Attempt, 'id'>): Attempt {
   return attempt;
 }
 
+/**
+ * Merges `patch` into the newest attempt of the store that matches, and pushes
+ * the updated attempt (same id) to everyone watching. Returns it, if found.
+ */
+export function updateAttempt(storeId: string, match: (attempt: Attempt) => boolean, patch: Partial<Attempt>): Attempt | undefined {
+  const entries = log(storeId);
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (!match(entries[i])) continue;
+    entries[i] = { ...entries[i], ...patch, id: entries[i].id, storeId };
+    for (const listener of state.listeners.get(storeId) ?? []) listener(entries[i]);
+    return entries[i];
+  }
+  return undefined;
+}
+
 /** Calls `listener` for every new attempt of the store. Returns an unsubscribe function. */
 export function subscribe(storeId: string, listener: Listener): () => void {
   const set = state.listeners.get(storeId) ?? new Set<Listener>();
@@ -96,7 +112,11 @@ function seed(storeId: string, entries: Attempt[]) {
 function startSimulator(storeId: string) {
   if (state.timers.has(storeId)) return;
   const tick = () => {
-    recordAttempt(simulate(storeId, Math.random, Date.now()));
+    const attempt = recordAttempt(simulate(storeId, Math.random, Date.now()));
+    // The person answers a few seconds later (approve most, sometimes decline or ignore).
+    if (attempt.approval === 'pending') {
+      setTimeout(() => updateAttempt(storeId, (a) => a.id === attempt.id, { approval: answer(Math.random()) }), 6000 + Math.random() * 8000);
+    }
     schedule();
   };
   const schedule = () => {
@@ -151,6 +171,38 @@ const AGENTS = [
   { agent: 'Claude', agentOrigin: null, verified: false, weight: 2 },
 ];
 
+// Simulated customers (example.com addresses, clearly not real people).
+const BUYERS: AttemptBuyer[] = [
+  ['Sofia Rossi', 'sofia.rossi'], ['Liam Murphy', 'liam.murphy'], ['Emma Schmidt', 'emma.schmidt'],
+  ['Lucas Martin', 'lucas.martin'], ['Chloe Dubois', 'chloe.dubois'], ['Mateo Garcia', 'mateo.garcia'],
+  ['Aoife Kelly', 'aoife.kelly'], ['Noah Johnson', 'noah.johnson'], ['Yuki Tanaka', 'yuki.tanaka'],
+  ['Priya Sharma', 'priya.sharma'], ['Olivia Brown', 'olivia.brown'], ['Lars Nilsson', 'lars.nilsson'],
+  ['Ana Silva', 'ana.silva'], ['Jin-woo Park', 'jinwoo.park'], ['Amara Okafor', 'amara.okafor'],
+  ['Hannah Novak', 'hannah.novak'], ['Diego Lopez', 'diego.lopez'], ['Mia Jensen', 'mia.jensen'],
+].map(([name, user]) => ({ name, email: `${user}@example.com` }));
+
+const answer = (roll: number): ApprovalStatus => (roll < 0.7 ? 'approved' : roll < 0.85 ? 'declined' : 'expired');
+
+/** The checks the SDK would report for a simulated attempt, stopping at the one that refused. */
+function simulatedChecks(agentName: string, verified: boolean, amount: number, decision: { outcome: Outcome; status: number; reason: string }): AttemptCheck[] {
+  const checks: AttemptCheck[] = [];
+  if (decision.status === 429) return [{ check: 'rate_limit', passed: false, detail: decision.reason }];
+  checks.push({ check: 'rate_limit', passed: true, detail: 'Under the limit' });
+  if (decision.status === 401) return [...checks, { check: 'identity', passed: false, detail: decision.reason }];
+  checks.push({
+    check: 'identity',
+    passed: true,
+    detail: verified ? `${agentName} verified with web-bot-auth` : 'No signature: unknown agent',
+  });
+  checks.push({ check: 'stage', passed: true, detail: 'checkout' });
+  checks.push({
+    check: 'rules',
+    passed: decision.outcome !== 'blocked',
+    detail: decision.outcome === 'paid' ? `${formatEur(amount)} is within the guardrails` : decision.reason,
+  });
+  return checks;
+}
+
 function simulate(storeId: string, random: () => number, at: number): Omit<Attempt, 'id'> {
   const origin = pick(ORIGINS, random);
   const from: AttemptOrigin = { city: origin.city, country: origin.country, lat: origin.lat, lon: origin.lon };
@@ -160,7 +212,28 @@ function simulate(storeId: string, random: () => number, at: number): Omit<Attem
     PRODUCTS.map((p) => ({ ...p, weight: PRODUCT_WEIGHTS[p.id] ?? 1 })),
     random,
   );
-  return { storeId, at, ...agent, productName: product.name, amount: product.price, from, ...decide(agent.verified, product.price, random()) };
+  const decision = decide(agent.verified, product.price, random());
+  const buyer = BUYERS[Math.floor(random() * BUYERS.length)];
+  // History is already answered; live attempts start pending (see startSimulator).
+  const approval: ApprovalStatus | undefined =
+    decision.outcome !== 'needs_approval' ? undefined : random === Math.random ? 'pending' : answer(random());
+  return {
+    storeId,
+    at,
+    ...agent,
+    productName: product.name,
+    amount: product.price,
+    from,
+    ...decision,
+    ...(decision.status === 429 || decision.status === 401 ? { code: decision.status === 429 ? 'rate_limited' : 'invalid_signature' } : {}),
+    ...(decision.outcome === 'blocked' ? { code: 'over_limit' } : {}),
+    buyer,
+    ...(agent.verified ? { protocol: 'web-bot-auth' } : {}),
+    policyVersion: DEFAULT_POLICY.version,
+    checks: simulatedChecks(agent.agent, agent.verified, product.price, decision),
+    ...(approval ? { approval } : {}),
+    simulated: true,
+  };
 }
 
 /**

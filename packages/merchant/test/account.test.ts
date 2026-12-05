@@ -6,6 +6,7 @@ import { createTestAgent } from '../src/testing.ts';
 function fakePlatform(apiKey: string) {
   const events: AccountEvent[] = [];
   let policy: unknown = { verified: { autoApproveMax: money(400) } };
+  let store: { name: string } | undefined;
   let up = true;
   let policyReads = 0;
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -14,7 +15,7 @@ function fakePlatform(apiKey: string) {
     if (new Headers(init?.headers).get('authorization') !== `Bearer ${apiKey}`) return new Response(null, { status: 401 });
     if (url === 'https://platform.test/api/v1/policy') {
       policyReads++;
-      return Response.json(policy);
+      return Response.json(store ? { ...(policy as object), store } : policy);
     }
     if (url === 'https://platform.test/api/v1/events' && init?.method === 'POST') {
       events.push(JSON.parse(String(init.body)));
@@ -26,6 +27,7 @@ function fakePlatform(apiKey: string) {
     fetch,
     events,
     setPolicy: (next: unknown) => (policy = next),
+    setStore: (next: { name: string } | undefined) => (store = next),
     setUp: (value: boolean) => (up = value),
     reads: () => policyReads,
   };
@@ -108,6 +110,30 @@ describe('connecting to an Openbuy account', () => {
       location: { country: 'US', city: 'San Francisco', lat: 37.77, lon: -122.42 },
       agentStatus: 'unknown',
     });
+  });
+
+  it('uses the store name set in the account, and the one in code until then', async () => {
+    const { openbuy, platform, advance } = await setup();
+    expect(openbuy.merchantName()).toBe('Demo store'); // nothing read yet
+    platform.setStore({ name: 'Ada’s Shop' });
+    await openbuy.evaluate(checkout(), { amount: money(5) }); // first policy read
+    expect(openbuy.merchantName()).toBe('Ada’s Shop');
+    platform.setStore(undefined);
+    advance(60_000);
+    await openbuy.evaluate(checkout(), { amount: money(5) }); // next refresh: no name set
+    expect(openbuy.merchantName()).toBe('Demo store');
+  });
+
+  it('reports who the purchase is for and the checks that decided it', async () => {
+    const { openbuy, platform } = await setup();
+    await openbuy.evaluate(checkout({ buyer: { first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com', phone_number: '+353 1 234' } }), {
+      amount: money(20),
+    });
+    await flush();
+    const event = platform.events.at(-1);
+    expect(event).toMatchObject({ type: 'decision', buyer: { name: 'Ada Lovelace', email: 'ada@example.com' } });
+    expect(event?.type === 'decision' && event.checks?.map((c) => c.check)).toEqual(expect.arrayContaining(['identity', 'rules']));
+    expect(JSON.stringify(event)).not.toContain('+353'); // phone numbers are not kept
   });
 
   it('reports decisions and approvals to the dashboard, without payment credentials', async () => {

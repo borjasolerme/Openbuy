@@ -1,4 +1,4 @@
-import type { AgentIdentity, CheckoutIntent, Mandate, PaymentCredential } from '../model.ts';
+import type { AgentIdentity, Buyer, CheckoutIntent, Mandate, PaymentCredential } from '../model.ts';
 import { readAcpRequest } from './acp.ts';
 import { readAp2Mandates } from './ap2.ts';
 
@@ -12,6 +12,8 @@ export interface ProtocolReading {
   idempotencyKey?: string;
   payment?: PaymentCredential;
   mandates: Mandate[];
+  /** Who the agent says it is buying for. */
+  buyer?: Buyer;
   /** Set when an object in the body is not bound to the request's HTTP signature. */
   bindingError?: string;
 }
@@ -70,6 +72,24 @@ async function readUcpAp2(body: Obj, reading: ProtocolReading): Promise<void> {
   }
 }
 
+const text = (value: unknown, max: number) =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
+
+/**
+ * The agent's customer, from `buyer` in the body: ACP's shape
+ * (`first_name`, `last_name`, `email`) or a plain `{ name, email }`.
+ * Phone numbers and addresses are not kept.
+ */
+export function readBuyer(body: unknown): Buyer | undefined {
+  const raw = isObj(body) ? body.buyer : undefined;
+  if (!isObj(raw)) return undefined;
+  const fullName = [text(raw.first_name, 100), text(raw.last_name, 100)].filter(Boolean).join(' ');
+  const name = text(raw.name, 200) ?? (fullName || undefined);
+  const email = text(raw.email, 320);
+  if (!name && !email) return undefined;
+  return { ...(name ? { name } : {}), ...(email ? { email } : {}) };
+}
+
 /** Run every protocol adapter over a request and merge what they find. */
 export async function readProtocols(request: Request, body: unknown, agent: AgentIdentity): Promise<ProtocolReading> {
   const reading: ProtocolReading = { protocol: 'direct', mandates: [] };
@@ -81,6 +101,9 @@ export async function readProtocols(request: Request, body: unknown, agent: Agen
     if (acp.idempotencyKey) reading.idempotencyKey = acp.idempotencyKey;
     if (acp.payment) reading.payment = acp.payment;
   }
+
+  const buyer = readBuyer(body);
+  if (buyer) reading.buyer = buyer;
 
   if (isObj(body)) {
     readVisaTapObjects(body, agent, reading);

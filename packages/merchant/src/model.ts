@@ -99,6 +99,16 @@ export interface Mandate {
 }
 
 /** How is the checkout done? */
+/**
+ * Who the purchase is for: the agent's customer. Read from the request body
+ * (ACP's `buyer`, or a plain `buyer: { name, email }`), unless the store passes
+ * its own customer to `evaluate`. What the agent sends is a claim, not verified.
+ */
+export interface Buyer {
+  name?: string;
+  email?: string;
+}
+
 export interface CheckoutIntent {
   stage: Stage;
   /** Amount in minor units. Always supplied by the store, never read from the agent. */
@@ -174,6 +184,8 @@ interface DecisionBase {
    */
   replayed?: true;
   payment?: PaymentCredential;
+  /** Who the purchase is for, when the store or the agent said so. */
+  buyer?: Buyer;
   checks: CheckResult[];
   risk?: RiskAssessment;
 }

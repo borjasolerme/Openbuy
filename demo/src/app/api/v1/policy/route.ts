@@ -1,16 +1,24 @@
 import { definePolicy, policyToInput } from '@openbuy/merchant';
 import { connection } from 'next/server';
-import { accountFromRequest, errorResponse, getPolicy, setPolicy, unauthorized } from '@/lib/platform';
+import { accountFromRequest, errorResponse, getPolicy, markPolicyRead, setPolicy, unauthorized } from '@/lib/platform';
 import { viewPolicy } from '@/lib/policy-preview';
 
 // The account's guardrails.
 // GET: read by the SDK (`account` option) and by the dashboard.
 // PUT: saved by the dashboard. Stores pick the change up at their next refresh.
+//
+// The SDK also gets the store's name from Settings (`store.name`), and its
+// reads show up as "connected" in Settings. The dashboard identifies itself
+// (x-openbuy-client: dashboard) and gets the bare policy.
 export async function GET(request: Request) {
   await connection(); // live data: never prerender or cache
   const account = accountFromRequest(request);
   if (!account) return unauthorized();
-  return Response.json(getPolicy(account.id));
+  const policy = getPolicy(account.id);
+  if (request.headers.get('x-openbuy-client') === 'dashboard') return Response.json(policy);
+  markPolicyRead(account.id);
+  const storeName = account.profile?.storeName;
+  return Response.json(storeName ? { ...policy, store: { name: storeName } } : policy);
 }
 
 export async function PUT(request: Request) {

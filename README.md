@@ -470,6 +470,55 @@ curl -sLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/
 node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
 ```
 
+## Payment details
+
+The Globe and Activity tabs share one live attempt log (`AttemptsProvider`):
+every decision the SDK reports (browse, cart and checkout), plus the demo
+store's simulated traffic. The Globe tab shows the latest 12 with a link to
+Activity, which lists them all with filters (Paid, Waiting for OK, Refused;
+they don't overlap). A payment and its updates, such as the person's answer,
+show up in both tabs at once. The globe and the totals count checkouts only.
+
+Click any payment, in the globe's log or in Activity, to open its details:
+
+- **Buyer:** who the purchase was for (name and email), as the store or the
+  agent sent it. An agent's claim isn't verified, and the panel says so.
+- **Agent:** its name, whether it was verified and with which protocol, and the
+  domain that signed (`Signature-Agent`).
+- **Decision:** why (reason, refusal code), the guardrails version, and every
+  check that ran (rate limit, identity, stage, guardrails), passed or failed.
+- **Request:** time, where it came from, the attempt id.
+- **The person's answer** for "needs OK" payments, live, and the **signed
+  receipt** once paid.
+- **Logs:** View or Download JSON with everything logged for that transaction:
+  the SDK's full decision (identity, intent, limits, mandates, checks), the
+  events it reported, the approval record and the signed receipt with its
+  public key. Payment tokens are redacted. It comes from
+  `GET /api/demo-store/[accountId]/transactions/[attemptId]`; simulated
+  payments export their generated record, marked as simulated.
+
+The buyer comes from the SDK: `evaluate({ buyer })` for a store's signed-in
+customer, else the `buyer` an agent sends (ACP's shape or `{ name, email }`).
+"Try it" sends the signed-in person as the buyer. The demo store's simulated
+traffic uses made-up `example.com` buyers.
+
+## Settings
+
+The dashboard's Settings tab:
+
+- **Store:** name and location (a city from a short list). The SDK gets the
+  name with the guardrails (`store.name` in `GET /api/v1/policy`), within a
+  minute and with no deploy, and uses it for approval prompts and receipts
+  (`openbuy.merchantName()`). The globe uses the name and the city.
+- **API key:** show, copy, rotate. Rotating replaces the key at once, so the
+  store needs the new one in `OPENBUY_API_KEY`.
+- **SDK connection:** when a store using the key last read the guardrails and
+  last reported a decision (kept in memory). The dashboard's own reads send
+  `x-openbuy-client: dashboard` and don't count.
+- **Account:** ID, email, created.
+
+API: `GET`/`PUT /api/v1/account`, `POST /api/v1/account/key`, all with the key.
+
 ## Design system
 
 The demo app is styled only with [StyleX](https://stylexjs.com), in a light and

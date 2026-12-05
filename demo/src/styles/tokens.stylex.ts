@@ -146,6 +146,7 @@ export const colors = stylex.defineVars({
   danger: { default: '#cf2d56', [DARK]: '#fc6b83' },
   dangerSubtle: { default: 'rgba(207, 45, 86, 0.1)', [DARK]: 'rgba(252, 107, 131, 0.12)' },
   focusRing: { default: 'rgba(47, 111, 237, 0.4)', [DARK]: 'rgba(100, 181, 255, 0.5)' },
+  overlay: { default: 'rgba(10, 10, 10, 0.4)', [DARK]: 'rgba(0, 0, 0, 0.6)' },  // behind modal dialogs
 });
 
 /** Key colors of each mesh palette, for small solid accents (dots, icons, charts). */

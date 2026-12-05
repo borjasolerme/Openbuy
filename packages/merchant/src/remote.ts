@@ -1,5 +1,5 @@
 import type { Approval } from './approvals.ts';
-import type { Decision, RequestLocation } from './model.ts';
+import type { Buyer, CheckResult, Decision, RequestLocation } from './model.ts';
 import { definePolicy, type Policy, type PolicyInput } from './policy.ts';
 
 /**
@@ -44,6 +44,10 @@ export interface DecisionEvent {
   description?: string;
   /** Where the request came from, from `evaluate`'s `location`. */
   location?: RequestLocation;
+  /** Who the purchase is for: `evaluate`'s `buyer`, else the `buyer` the agent sent. */
+  buyer?: Buyer;
+  /** Each check that ran and what it found, in order: why the decision went this way. */
+  checks?: CheckResult[];
 }
 
 /** What is sent to the dashboard when the person answers (or doesn't). */
@@ -76,12 +80,16 @@ export function toDecisionEvent(decision: Decision): DecisionEvent {
     policyVersion: decision.policyVersion,
     ...(intent.description ? { description: intent.description } : {}),
     ...(decision.location ? { location: decision.location } : {}),
+    ...(decision.buyer ? { buyer: decision.buyer } : {}),
+    checks: decision.checks,
   };
 }
 
 export interface Account {
   /** The account's guardrails, refreshed when older than `refreshMs`. Undefined until the first successful read. */
   policy(): Promise<Policy | undefined>;
+  /** The store name set in the account (from the last policy read), if any. */
+  storeName(): string | undefined;
   /** Send an event to the dashboard. Fire and forget. */
   report(event: AccountEvent): void;
 }
@@ -95,6 +103,7 @@ export function connectAccount(
   const timeoutMs = options.timeoutMs ?? 2_000;
   const headers = { authorization: `Bearer ${options.apiKey}`, 'content-type': 'application/json' };
   let policy: Policy | undefined;
+  let storeName: string | undefined;
   let fetchedAt = -Infinity;
   let inFlight: Promise<void> | undefined;
 
@@ -104,7 +113,13 @@ export function connectAccount(
         headers,
         signal: AbortSignal.timeout(timeoutMs),
       });
-      if (response.ok) policy = definePolicy((await response.json()) as PolicyInput);
+      if (response.ok) {
+        // The account's store profile rides along with the guardrails.
+        const { store, ...input } = (await response.json()) as PolicyInput & { store?: { name?: unknown } };
+        policy = definePolicy(input);
+        const name = typeof store?.name === 'string' ? store.name.trim() : '';
+        storeName = name || undefined;
+      }
     } catch {
       // Unreachable, slow, or an unusable policy: keep the last one.
     } finally {
@@ -120,6 +135,7 @@ export function connectAccount(
       }
       return policy;
     },
+    storeName: () => storeName,
     report(event) {
       void deps
         .fetch(`${endpoint}/api/v1/events`, {

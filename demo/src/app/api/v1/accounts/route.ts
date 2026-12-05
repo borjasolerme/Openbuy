@@ -7,5 +7,5 @@ export async function POST(request: Request) {
   const { email } = (await request.json().catch(() => ({}))) as { email?: unknown };
   if (typeof email !== 'string' || !email.includes('@')) return errorResponse(400, 'bad_request', 'Send { email }');
   const account = accountForEmail(email);
-  return Response.json({ accountId: account.id, apiKey: account.apiKey });
+  return Response.json({ accountId: account.id, apiKey: account.apiKey, profile: account.profile ?? {} });
 }

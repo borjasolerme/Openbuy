@@ -38,7 +38,22 @@ const globalForDemo = globalThis as typeof globalThis & {
 export const testAgentIdentity = () =>
   (globalForDemo.openbuyTestAgent ??= createTestAgent({ origin: 'https://agent.openbuy.dev', name: 'Openbuy shopping agent' }));
 
+/**
+ * The SDK's requests to the platform, always with the account's current key,
+ * so the demo store keeps working after the key is rotated in Settings. (A real
+ * store gets the new key through its environment.)
+ */
+const withCurrentKey =
+  (accountId: string): typeof fetch =>
+  (input, init) => {
+    const headers = new Headers(init?.headers);
+    const apiKey = accountById(accountId)?.apiKey;
+    if (apiKey) headers.set('authorization', `Bearer ${apiKey}`);
+    return fetch(input, { ...init, headers });
+  };
+
 async function createDemoStore(
+  accountId: string,
   apiKey: string,
   origin: string,
   merchant: string,
@@ -53,6 +68,7 @@ async function createDemoStore(
     // The account's guardrails, from the dashboard, refreshed every 2 s so a
     // change is visible at once in the demo. A real store can keep the default minute.
     account: { apiKey, endpoint: origin, refreshMs: 2_000 },
+    fetch: withCurrentKey(accountId),
     trustedAgents: [agent.trusted({ keys: true }), testAgent.trusted({ keys: true })],
     receiptSigningKey: privateJwk,
   });
@@ -76,7 +92,7 @@ function storeOnce(key: string, create: () => Promise<DemoStore>): Promise<DemoS
 export function getDemoStore(accountId: string, origin: string): Promise<DemoStore> | undefined {
   const account = accountById(accountId);
   if (!account) return undefined;
-  return storeOnce(account.id, () => createDemoStore(account.apiKey, origin, MERCHANT, PRODUCTS, simulatedRail));
+  return storeOnce(account.id, () => createDemoStore(account.id, account.apiKey, origin, MERCHANT, PRODUCTS, simulatedRail));
 }
 
 /** One of the agent's stores (pays with OBP or Stripe), connected to the demo account. Undefined for an unknown shop. */
@@ -85,5 +101,5 @@ export function getShopStore(shopId: string, origin: string): Promise<DemoStore>
   const account = accountById(DEMO_ACCOUNT_ID);
   if (!shop || !account) return undefined;
   const rail = shop.rail === 'obp' ? obpRail(shop.name) : stripeRail(shop.name);
-  return storeOnce(`shop:${shop.id}`, () => createDemoStore(account.apiKey, origin, shop.name, shop.products, rail));
+  return storeOnce(`shop:${shop.id}`, () => createDemoStore(account.id, account.apiKey, origin, shop.name, shop.products, rail));
 }

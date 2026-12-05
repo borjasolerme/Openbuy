@@ -16,6 +16,20 @@ export interface Account {
   apiKey: string;
   email: string;
   createdAt: string;
+  /** Set in the dashboard's Settings. The SDK gets `storeName` with the guardrails. */
+  profile?: StoreProfile;
+}
+
+export interface StoreProfile {
+  storeName?: string;
+  /** One of CITIES (lib/cities.ts): where the store sits on the globe. */
+  city?: string;
+}
+
+/** When the account's SDK last read the guardrails and last reported a decision (ISO). In memory only. */
+export interface ConnectionStatus {
+  lastPolicyReadAt?: string;
+  lastEventAt?: string;
 }
 
 interface Data {
@@ -90,7 +104,37 @@ export function setPolicy(accountId: string, policy: PolicyInput): void {
   save(data);
 }
 
+export function setProfile(accountId: string, profile: StoreProfile): Account | undefined {
+  const data = load();
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return undefined;
+  account.profile = profile;
+  save(data);
+  return account;
+}
+
+/** Replace the account's API key. The old one stops working at once. */
+export function rotateKey(accountId: string): Account | undefined {
+  const data = load();
+  const account = data.accounts.find((a) => a.id === accountId);
+  if (!account) return undefined;
+  account.apiKey = randomKey();
+  save(data);
+  return account;
+}
+
+// Kept in memory, not in the file: the SDK reads the guardrails every minute.
+const globalForStatus = globalThis as typeof globalThis & { openbuyConnection?: Map<string, ConnectionStatus> };
+const connections = (globalForStatus.openbuyConnection ??= new Map());
+
+export const connectionOf = (accountId: string): ConnectionStatus => connections.get(accountId) ?? {};
+
+export function markPolicyRead(accountId: string): void {
+  connections.set(accountId, { ...connectionOf(accountId), lastPolicyReadAt: new Date().toISOString() });
+}
+
 export function addEvent(accountId: string, event: AccountEvent): void {
+  connections.set(accountId, { ...connectionOf(accountId), lastEventAt: new Date().toISOString() });
   const data = load();
   const events = (data.events[accountId] ??= []);
   events.unshift(event);

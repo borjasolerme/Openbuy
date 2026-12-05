@@ -54,6 +54,7 @@ const lightColors = {
   danger: '#cf2d56',
   dangerSubtle: 'rgba(207, 45, 86, 0.1)',
   focusRing: 'rgba(47, 111, 237, 0.4)',
+  overlay: 'rgba(10, 10, 10, 0.4)',
 };
 
 const lightGradients = {
@@ -118,6 +119,7 @@ const darkColors = {
   danger: '#fc6b83',
   dangerSubtle: 'rgba(252, 107, 131, 0.12)',
   focusRing: 'rgba(100, 181, 255, 0.5)',
+  overlay: 'rgba(0, 0, 0, 0.6)',
 };
 
 const darkGradients = {

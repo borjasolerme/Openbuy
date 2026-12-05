@@ -1,15 +1,27 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Text } from '@/components/ui';
 import { currentUser } from '@/lib/auth';
+import type { StoreProfile } from '@/lib/platform';
 
 export interface AccountInfo {
   accountId: string;
   apiKey: string;
+  /** Store name and location, from Settings. */
+  profile: StoreProfile;
   /** Headers for the platform API: the account's key. */
   headers: Record<string, string>;
+  /** After Settings saves the profile or rotates the key. */
+  update(patch: Partial<Pick<AccountInfo, 'apiKey' | 'profile'>>): void;
 }
+
+const headersFor = (apiKey: string) => ({
+  authorization: `Bearer ${apiKey}`,
+  'content-type': 'application/json',
+  // Tells the platform these reads are the dashboard, not the store's SDK.
+  'x-openbuy-client': 'dashboard',
+});
 
 const AccountContext = createContext<AccountInfo | null>(null);
 
@@ -22,7 +34,7 @@ export function useAccount(): AccountInfo {
 
 /** Gets (or creates, the first time) the signed-in user's account and its API key. */
 export function AccountProvider({ children }: { children: ReactNode }) {
-  const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [account, setAccount] = useState<Pick<AccountInfo, 'accountId' | 'apiKey' | 'profile'> | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -35,19 +47,25 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
-        const { accountId, apiKey } = (await response.json()) as { accountId: string; apiKey: string };
-        setAccount({ accountId, apiKey, headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' } });
+        const { accountId, apiKey, profile } = (await response.json()) as { accountId: string; apiKey: string; profile?: StoreProfile };
+        setAccount({ accountId, apiKey, profile: profile ?? {} });
       })
       .catch(() => setFailed(true));
   }, []);
 
+  const update = useCallback(
+    (patch: Partial<Pick<AccountInfo, 'apiKey' | 'profile'>>) => setAccount((current) => (current ? { ...current, ...patch } : current)),
+    [],
+  );
+  const value = useMemo(() => (account ? { ...account, headers: headersFor(account.apiKey), update } : null), [account, update]);
+
   if (failed) return <Text tone="danger">Could not load your account. Reload the page to try again.</Text>;
-  if (!account) {
+  if (!value) {
     return (
       <Text size="sm" tone="tertiary">
         Loading your account…
       </Text>
     );
   }
-  return <AccountContext.Provider value={account}>{children}</AccountContext.Provider>;
+  return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }
