@@ -17,6 +17,7 @@ export type { FieldProps, InputProps } from './Field';
 export { Container, Divider, Rule, Stack } from './Layout';
 export { ChatBubble } from './ChatBubble';
 export type { ChatBubbleProps } from './ChatBubble';
+export { LogoMark } from './LogoMark';
 export { Orb } from './Orb';
 export type { OrbProps, OrbSize } from './Orb';
 export type { ContainerProps, SpaceKey, StackProps } from './Layout';

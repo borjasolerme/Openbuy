@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import * as stylex from '@stylexjs/stylex';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
-import { colors, fontSizes, fontWeights, radii, space, tracking } from '@/styles/tokens.stylex';
+import { LogoMark } from '@/components/ui';
+import { colors, fontSizes, fontWeights, space, tracking } from '@/styles/tokens.stylex';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div {...stylex.props(styles.page)}>
       <Link href="/" {...stylex.props(styles.brand)}>
-        <span aria-hidden {...stylex.props(styles.mark)} />
+        <LogoMark size={16} />
         Openbuy
       </Link>
       <div {...stylex.props(styles.toggle)}>
@@ -40,12 +41,6 @@ const styles = stylex.create({
     letterSpacing: tracking.tight,
     color: colors.text,
     textDecoration: 'none',
-  },
-  mark: {
-    width: '14px',
-    height: '14px',
-    borderRadius: radii.full,
-    backgroundColor: colors.textStrong,
   },
   toggle: {
     position: 'absolute',
