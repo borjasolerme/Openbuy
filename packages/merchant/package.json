@@ -2,7 +2,14 @@
   "name": "@openbuy/merchant",
   "version": "0.1.0",
   "description": "Openbuy merchant SDK: verify AI shopping agents (Web Bot Auth, Visa TAP, Mastercard Agent Pay), apply spending rules and mandates (AP2, ACP), and issue signed receipts",
-  "keywords": ["agentic-commerce", "web-bot-auth", "rfc9421", "http-message-signatures", "ap2", "acp"],
+  "keywords": [
+    "agentic-commerce",
+    "web-bot-auth",
+    "rfc9421",
+    "http-message-signatures",
+    "ap2",
+    "acp"
+  ],
   "homepage": "https://github.com/borjasolerme/Openbuy/tree/main/packages/merchant#readme",
   "repository": {
     "type": "git",
@@ -24,7 +31,11 @@
     },
     "./package.json": "./package.json"
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",

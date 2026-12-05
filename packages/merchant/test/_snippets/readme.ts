@@ -1,0 +1,41 @@
+// Typechecks the code shown in the READMEs.
+import {
+  approvalResponse, createOpenbuy, decideCheckout, definePolicy, explainDecision, generateReceiptKey, money, rejectResponse, verifyReceipt,
+} from '../../src/index.ts';
+
+const policy = definePolicy({
+  version: '2026-12',
+  verified: { autoApproveMax: money(300), blockAbove: money(500), monthlyLimit: money(1000), dailyLimit: money(600), alwaysAsk: false },
+  unknown: 'block',
+  agents: { 'chatgpt.com': { autoApproveMax: money(100) }, 'some-bot': 'block' },
+  currencies: ['EUR'],
+  approvalTimeoutMs: 10 * 60_000,
+  badSignatureWhileBrowsing: 'allow',
+  rateLimit: { max: 5, windowMs: 10_000, blockMs: 60_000 },
+});
+decideCheckout(policy, { agent: 'verified', amount: money(340), currency: 'EUR' });
+
+const { privateJwk, publicJwk } = await generateReceiptKey();
+const openbuy = createOpenbuy({
+  merchant: 'Demo store',
+  trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }, { name: 'visa-agents', network: 'visa', directoryUrl: 'https://example.test' }],
+  policy,
+  receiptSigningKey: privateJwk,
+  onDecision: (decision) => console.log(explainDecision(decision)),
+});
+
+export async function POST(request: Request) {
+  const decision = await openbuy.evaluate(request, { amount: 34_000, ip: request.headers.get('x-forwarded-for') ?? undefined });
+  if (decision.outcome === 'reject') return rejectResponse(decision);
+  if (decision.outcome === 'needs_approval') {
+    const approval = await openbuy.requestApproval(decision);
+    await openbuy.resolveApproval(approval.id, 'approved', { method: 'bank-challenge' });
+    const current = await openbuy.getApproval(approval.id);
+    const signed = await openbuy.issueReceipt(decision, { priceCharged: 34_000, paymentRef: 'pi_123', paymentProvider: 'stripe', approval });
+    await verifyReceipt(signed, publicJwk);
+    openbuy.disputeEvidence(signed);
+    return approvalResponse(current ?? approval);
+  }
+  await openbuy.recordSpend(decision);
+  return Response.json({ status: 'approved' });
+}

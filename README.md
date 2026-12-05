@@ -179,9 +179,10 @@ Code (Openbuy repo):
 | `demo/agent`        | fake agent that signs like ChatGPT (demo only, not a package)                       |
 | `demo/`             | demo store + `/bank` on the phone + dashboard with 3D globe (no DB: JSON or memory) |
 
-The SDK's checks, signature verification and receipts are implemented and tested
-(see [The SDK](#the-sdk)). The demo store uses it. Payments, the bank approval
-flow and the agent's signing are still TODO: see [Status](#status).
+The SDK's checks, signature verification, approvals and receipts are implemented
+and tested (see [The SDK](#the-sdk)), and the demo runs the whole flow with a
+simulated payment. Real payments (OBP, Stripe) and signing in the Mastra agent
+are still TODO: see [Status](#status).
 
 ### Demo notes
 
@@ -195,43 +196,64 @@ flow and the agent's signing are still TODO: see [Status](#status).
 runs on the store's server and answers, for every request: allow it, ask the
 person, or reject it.
 
+The store sets its rules in code, in one policy:
+
 ```ts
-import { createOpenbuy, rejectResponse } from '@openbuy/merchant';
+import { approvalResponse, createOpenbuy, definePolicy, money, rejectResponse } from '@openbuy/merchant';
 
 const openbuy = createOpenbuy({
   merchant: 'Demo store',
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
+  policy: definePolicy({
+    verified: {
+      autoApproveMax: money(300), // up to €300: pay at once
+      blockAbove: money(500), // above €500: blocked. In between: ask the person
+      monthlyLimit: money(1000),
+    },
+    unknown: 'block', // or lower limits for agents that don't sign
+  }),
 });
 
 export async function POST(request: Request) {
   const decision = await openbuy.evaluate(request, { amount: 34_000 }); // your price, in cents
-  if (decision.outcome === 'reject') return rejectResponse(decision); // 401, 403 or 429
-  if (decision.outcome === 'needs_approval') return Response.json({ status: 'needs_approval' }, { status: 202 });
+  if (decision.outcome === 'reject') return rejectResponse(decision); // 401, 403, 422 or 429
+  if (decision.outcome === 'needs_approval') {
+    return approvalResponse(await openbuy.requestApproval(decision)); // 202; 402 if the person says No
+  }
   return Response.json({ status: 'approved' });
 }
 ```
 
-It supports five agent protocols. They answer different questions, so they
-combine instead of competing, and the SDK translates each into one model that
-the 5 checks read:
+**Decisions are deterministic.** A decision depends only on the policy, the
+request and what was already spent: no model and no randomness, so the same
+purchase always gets the same answer. The risk hook is advisory and can never
+allow or block. Every case in the diagram has a row in the SDK's
+[case table](packages/merchant/README.md#every-case) and a test.
 
-| Protocol | From | What it answers | In the SDK |
-| -------- | ---- | --------------- | ---------- |
-| **Web Bot Auth** | Cloudflare, IETF draft | Who is the agent? It signs each request with its own key | Signature verified |
-| **Trusted Agent Protocol** | Visa | Who is the agent, and is it browsing or paying? | Signature verified; body objects bound by nonce and key |
-| **Agent Pay** | Mastercard | Who is the agent? | Signature verified |
-| **ACP** | OpenAI and Stripe | How the checkout is done, and the payment token | Request and token read; allowance as a mandate |
-| **AP2** | Google | Signed mandates: what the person authorized | Mandates read; signatures not verified yet |
+### Protocols
+
+The SDK supports five agent protocols. They answer different questions, so they
+combine instead of competing, and the SDK translates each into one model that
+the checks read.
+
+| Protocol | By | What it answers | In the SDK |
+| -------- | -- | --------------- | ---------- |
+| [**Web Bot Auth**](https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/) | Cloudflare, proposed as an IETF standard | Who is the agent? It signs each request with its own key, and the store checks it against the public key the agent's company publishes | Signature verified |
+| [**Trusted Agent Protocol**](https://developer.visa.com/capabilities/trusted-agent-protocol) | Visa, with Cloudflare | Who is the agent, which customer is it acting for, and is it browsing or paying? | Signature verified; body objects bound by nonce and key |
+| [**Agent Pay**](https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/) | Mastercard | Who is the agent, and which card token does it pay with? | Signature verified |
+| [**ACP**](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol) (Agentic Commerce Protocol) | OpenAI and Stripe | How the checkout is done, and the payment token | Request, token and `Idempotency-Key` handled; allowance as a mandate |
+| [**AP2**](https://ap2-protocol.org/ap2/specification/) (Agent Payments Protocol) | Google | Signed mandates: what the person authorized, and for how much | Mandates read and applied; signatures not verified yet |
 
 Three of them (Web Bot Auth, Visa, Mastercard) are the same standard,
 [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421.html), with different
 parameters, so one verifier handles all three and picks its rules from the
 signature's `tag`. A mandate can only make the store's limits stricter: the
-effective limit is the minimum of the store's rules and every mandate present.
+effective limit is the minimum of the store's policy and every mandate present.
 
-The [SDK README](packages/merchant/README.md) has the full reference: the
-checks, trusting agents, mandates, receipts, the debugging trace, the test
-agent, and the known gaps.
+More links for each protocol are in the
+[SDK README](packages/merchant/README.md#protocols), which is also the full
+reference: the policy, every case, approvals, receipts, the debugging trace,
+the test agent, and the known gaps.
 
 ## Getting started
 
@@ -248,10 +270,20 @@ npm run lint        # ESLint (Next.js rules + @stylexjs/eslint-plugin)
 npm run typecheck   # all workspaces
 ```
 
-**Try it:** open http://localhost:3000, log in with the demo account
-(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), press
-"Buy unsigned" on a product in the demo store, then look at the dashboard's log.
-The demo app's routes are listed in [demo/README.md](demo/README.md#routes).
+**Try it:** open http://localhost:3000 and log in with the demo account
+(`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page). Then:
+
+1. **Demo store:** press "Buy signed" on each product. The €120 keyboard pays at
+   once, the €340 headphones need the person's OK, the €650 camera is blocked.
+   "Buy unsigned" sends the same request with no signature.
+2. **Bank:** answer «Pay €340.00 to Demo store?» with Yes and the code `123`,
+   or with No.
+3. **Dashboard:** every attempt is in the log, with a link to the signed
+   receipt for the ones that were paid.
+4. **Rules:** what the store's policy does with each price.
+
+The payment is simulated: no bank or card is involved yet. The demo app's
+routes are listed in [demo/README.md](demo/README.md#routes).
 
 Run the agent (needs `ANTHROPIC_API_KEY` and the demo app running):
 
@@ -270,23 +302,26 @@ unknown agent.
 packages/merchant/              @openbuy/merchant, the SDK the store installs
   src/index.ts                  public API
   src/model.ts                  unified model: AgentIdentity, Mandate, CheckoutIntent, PaymentCredential, Decision
-  src/openbuy.ts                createOpenbuy(): the 5 checks
+  src/policy.ts                 definePolicy() and the pure decideCheckout()
+  src/openbuy.ts                createOpenbuy(): the checks, in order
+  src/approvals.ts              asking the person: pending, approved, declined, expired
   src/signatures/               RFC 9421 verifier, tag profiles, Signature-Agent parser, key directory
-  src/protocols/                adapters: AP2 mandates, ACP, UCP, Visa TAP body objects
-  src/receipt.ts                signed receipts (Ed25519)
+  src/protocols/                adapters (AP2, ACP, UCP, Visa TAP) and the protocol catalog with links
+  src/receipt.ts                signed receipts (Ed25519) and dispute evidence
   src/store.ts                  OpenbuyStore interface + in-memory store
   src/debug.ts                  explainDecision()
   src/testing.ts                @openbuy/merchant/testing: a signing test agent
-  test/                         the 7 end-to-end scenarios and protocol tests
+  test/                         the 7 end-to-end scenarios, every policy case, protocols
 demo/                           Next.js app: public site, demo store, bank page, dashboard
   src/app/page.tsx              homepage
   src/app/(auth)/               login, signup
-  src/app/(app)/                signed-in pages: dashboard, store, bank, sdk, design-system
-  src/app/api/                  products, checkout (runs the SDK), attempts (the log)
-  src/lib/openbuy.ts            the SDK client the demo store uses
+  src/app/(app)/                signed-in pages: dashboard, store, bank, rules, sdk, design-system
+  src/app/api/                  products, checkout, approvals, receipts, attempts, demo-agent
+  src/lib/openbuy.ts            the demo store's policy and SDK client
+  src/lib/checkout.ts           the store's checkout: run the SDK, then pay, ask or refuse
   src/styles/, src/components/  design system (see demo/README.md)
 demo/agent/                     demo AI agent built with Mastra
-  src/agent.ts                  agent + tools (list-products, checkout); signing TODO
+  src/agent.ts                  agent + tools (list-products, checkout, check-approval); signing TODO
   src/cli.ts                    npm run agent -- "<what to buy>"
 ```
 
@@ -305,17 +340,17 @@ logging in.
 
 ## Status
 
-| Part                                    | State                                                   |
-| --------------------------------------- | ------------------------------------------------------- |
-| SDK: 5 checks (`openbuy.evaluate`)      | Done, tested                                            |
+| Part | State |
+| ---- | ----- |
+| SDK: policy and checks (`openbuy.evaluate`) | Done, tested |
 | SDK: Web Bot Auth, Visa TAP, Mastercard | Signatures verified (Ed25519); see the SDK's known gaps |
-| SDK: AP2 mandates                       | Read and applied; signatures not verified yet           |
-| SDK: ACP                                | Request and payment token read; no idempotency store    |
-| SDK: signed receipt                     | Done, tested; not issued by the demo yet                |
-| SDK on npm                              | Not published                                           |
-| Demo checkout (`/api/checkout`)         | Runs the 5 checks; the payment is TODO                  |
-| Payments (OBP, Stripe)                  | TODO                                                    |
-| `/bank` approval flow                   | Static placeholder                                      |
-| Dashboard                               | Live attempt log; globe TODO                            |
-| Design system, homepage, login, signup  | Done (demo auth + demo account)                         |
-| Mastra agent                            | Lists products and calls checkout, unsigned             |
+| SDK: AP2 mandates | Read and applied; signatures not verified yet |
+| SDK: ACP | Request, payment token and `Idempotency-Key` handled; no order webhooks |
+| SDK: approvals (Yes, No, no answer in 10 min) | Done, tested |
+| SDK: signed receipt and dispute evidence | Done, tested |
+| SDK on npm | Not published |
+| Demo: store, bank approval, receipts | Working end to end, with a simulated payment |
+| Payments (OBP, Stripe) | TODO |
+| Dashboard | Live attempt log and receipts; globe TODO |
+| Design system, homepage, login, signup | Done (demo auth + demo account) |
+| Mastra agent | Lists products, checks out and checks the approval; unsigned |

@@ -10,18 +10,23 @@ Run it from the repo root with `npm run dev` (http://localhost:3000). See the
 
 ## Routes
 
-| Route                | Access    | What                                               |
-| -------------------- | --------- | -------------------------------------------------- |
-| `/`                  | Public    | Homepage: one hero, Sign up / Try the demo         |
-| `/login`, `/signup`  | Public    | Auth forms; the login page shows the demo account  |
-| `/dashboard`         | Signed in | Live log of every attempt (globe TODO)             |
-| `/store`             | Signed in | Demo store, with what the rules do with each price |
-| `/bank`              | Signed in | Bank page on the phone (Yes / No)                  |
-| `/sdk`               | Signed in | SDK quickstart                                     |
-| `/design-system`     | Signed in | Design system showcase (`noindex`)                 |
-| `/api/products`      | Public    | `GET`: catalogue (browse stage)                    |
-| `/api/checkout`      | Public    | `POST { productId }`: runs the SDK's 5 checks      |
-| `/api/attempts`      | Public    | `GET`: the attempt log shown on the dashboard      |
+| Route                 | Access    | What                                                        |
+| --------------------- | --------- | ----------------------------------------------------------- |
+| `/`                   | Public    | Homepage: one hero, the SDK install line and protocol links |
+| `/login`, `/signup`   | Public    | Auth forms; the login page shows the demo account           |
+| `/dashboard`          | Signed in | Live log of every attempt, with receipts (globe TODO)       |
+| `/store`              | Signed in | Demo store: "Buy signed" and "Buy unsigned" per product     |
+| `/bank`               | Signed in | The person's bank: approve or decline, with the code        |
+| `/rules`              | Signed in | The store's policy and what it does with each price         |
+| `/sdk`                | Signed in | SDK quickstart and the protocols, with links                |
+| `/design-system`      | Signed in | Design system showcase (`noindex`)                          |
+| `/api/products`       | Public    | `GET`: catalogue (browse stage)                             |
+| `/api/checkout`       | Public    | `POST { productId }`: the store's checkout, run by the SDK  |
+| `/api/checkout/{id}`  | Public    | `GET`: poll an approval. 202, 200 with the receipt, or 402  |
+| `/api/approvals`      | Public    | The demo bank: `GET` pending, `POST { id, answer, code }`   |
+| `/api/receipts/{id}`  | Public    | `GET`: dispute evidence (signed receipt) for an attempt     |
+| `/api/attempts`       | Public    | `GET`: the attempt log shown on the dashboard               |
+| `/api/demo-agent`     | Public    | `POST { productId, signed }`: buys as an agent would        |
 
 **Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
 homepage and the login page, where "Log in with the demo account" signs in with
@@ -29,24 +34,47 @@ one click. The account is created in your browser the first time you use it.
 
 "Signed in" is a client-side guard over the demo auth in `localStorage`, so
 these pages are hidden, not protected: their HTML is still served to anyone.
+The API routes are open on purpose, since agents call them, but the bank and
+demo-agent routes are demo stand-ins with no authentication of their own.
 
 ## How it uses the SDK
 
-`src/lib/openbuy.ts` creates one `@openbuy/merchant` client for the server.
-`POST /api/checkout` looks up the product's price and calls
-`openbuy.evaluate(request, { amount })`, then answers:
+`src/lib/openbuy.ts` holds the part a store writes: its **policy**, in code.
 
-| Decision | Response |
-| -------- | -------- |
-| `allow` | `200 { status: "approved" }` (the payment itself is still TODO) |
-| `needs_approval` | `202 { status: "needs_approval" }` |
-| `reject` | `401`, `403` or `429` with an error code |
+```ts
+export const POLICY = definePolicy({
+  version: 'demo-2026-12',
+  verified: { autoApproveMax: money(300), blockAbove: money(500), monthlyLimit: money(1000) },
+  unknown: { autoApproveMax: money(0), blockAbove: money(300), monthlyLimit: money(300) },
+  currencies: ['EUR'],
+  approvalTimeoutMs: 10 * 60_000,
+});
+```
 
-No agents are trusted yet, so every request counts as an unknown agent: up to
-€300, always needing the person's OK. The store page's "Buy unsigned" buttons
-send exactly that request, and each attempt appears in the dashboard log.
+`src/lib/checkout.ts` is the store's checkout. It looks up the product's price,
+calls `openbuy.evaluate(request, { amount })`, and then:
 
-The log and the limits live in the server's memory, so they reset on restart.
+| Decision | What the store does | Response |
+| -------- | ------------------- | -------- |
+| `allow` | "Pays" and signs a receipt | `200 { status: "approved", receipt_id }` |
+| `needs_approval` | `requestApproval`, shown on the Bank page | `202 { approval_id, poll }` |
+| `reject` | Nothing | `401`, `403`, `422` or `429` with an error code |
+
+The agent polls `GET /api/checkout/{approval_id}`: `202` while waiting, `200`
+with the receipt after a Yes, `402` after a No or 10 minutes without an answer.
+
+**The demo agent.** The store page's buttons call `/api/demo-agent`, which sends
+the same `POST /api/checkout` a real agent would. "Buy signed" signs it with Web
+Bot Auth as a trusted agent, using the SDK's test agent; "Buy unsigned" sends no
+signature, like Claude today.
+
+**What is simulated.** The payment: no bank or card is charged, and receipts say
+`paymentProvider: "simulated"`. The bank page stands in for the person's bank,
+with the sandbox code `123`. Everything else (the checks, the signature, the
+approval and its expiry, the signed receipt) is the real SDK.
+
+State lives in the server's memory, so it resets on restart. After changing
+`POLICY`, restart the dev server.
 
 ## Look
 
