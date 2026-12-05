@@ -1,51 +1,12 @@
 import * as stylex from '@stylexjs/stylex';
-import { Badge, Text } from '@/components/ui';
+import { Text } from '@/components/ui';
 import { colors, fonts, fontSizes, fontWeights, radii, shadows, space } from '@/styles/tokens.stylex';
 
 /*
  * Small static pictures of the product for the homepage. The values are the
- * demo store's defaults (README): €300 at once, €300–500 with the person's
- * OK, blocked above €500, €1,000 a month.
+ * demo store's defaults (README): €300 at once, blocked above €500, €1,000 a
+ * month.
  */
-
-const RULES = [
-  { range: 'Up to €300', result: 'Pays at once', tone: 'success' },
-  { range: '€300 to €500', result: 'Asks the person', tone: 'warning', match: true },
-  { range: 'Above €500', result: 'Blocked', tone: 'danger' },
-] as const;
-
-/** One checkout request, and the rule that decides it. */
-export function DecisionPreview() {
-  return (
-    <figure {...stylex.props(styles.frame, styles.decision)}>
-      <figcaption {...stylex.props(styles.request)}>
-        <span {...stylex.props(styles.mono)}>POST /checkout</span>
-        <span {...stylex.props(styles.mono, styles.strong)}>€340</span>
-        <span {...stylex.props(styles.agent)}>Signed by chatgpt.com</span>
-      </figcaption>
-      <ul {...stylex.props(styles.rules)}>
-        {RULES.map((rule) => (
-          <li
-            key={rule.range}
-            aria-current={'match' in rule ? 'true' : undefined}
-            {...stylex.props(styles.rule, 'match' in rule && styles.matched)}
-          >
-            <Text as="span" size="sm" tone={'match' in rule ? 'strong' : 'secondary'}>
-              {rule.range}
-            </Text>
-            {'match' in rule ? (
-              <Badge tone={rule.tone}>{rule.result}</Badge>
-            ) : (
-              <Text as="span" size="sm" tone="tertiary">
-                {rule.result}
-              </Text>
-            )}
-          </li>
-        ))}
-      </ul>
-    </figure>
-  );
-}
 
 const LIMITS = [
   { label: 'Pay at once up to', value: '€300' },
@@ -122,46 +83,6 @@ const styles = stylex.create({
   },
   strong: {
     color: colors.textStrong,
-  },
-  decision: {
-    maxWidth: '520px',
-    textAlign: 'start',
-  },
-  request: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    columnGap: space.sm,
-    rowGap: space.xxs,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: colors.border,
-  },
-  agent: {
-    marginInlineStart: 'auto',
-    fontSize: fontSizes.xs,
-    color: colors.textTertiary,
-  },
-  rules: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.xxs,
-    padding: space.xs,
-    listStyle: 'none',
-  },
-  rule: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.md,
-    minHeight: '40px',
-    paddingInline: space.sm,
-    borderRadius: radii.lg,
-  },
-  matched: {
-    backgroundColor: colors.fill,
   },
   list: {
     display: 'flex',

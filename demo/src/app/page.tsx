@@ -6,10 +6,11 @@ import { Button, Container, Heading, Lead, Stack, Text } from '@/components/ui';
 import { SiteHeader } from '@/components/showcase/SiteHeader';
 import { GitHubStar } from '@/components/home/GitHubStar';
 import { InstallCommand } from '@/components/home/InstallCommand';
-import { ApprovalPreview, DecisionPreview, LimitsPreview, ReceiptPreview } from '@/components/home/Previews';
+import { HeroStage } from '@/components/home/HeroStage';
+import { ApprovalPreview, LimitsPreview, ReceiptPreview } from '@/components/home/Previews';
 import { GITHUB_URL } from '@/lib/github';
 import { INSTALL_SNIPPET, SDK_REPO_URL } from '@/lib/sdk-snippets';
-import { colors, fontSizes, fontWeights, media, radii, space, tracking } from '@/styles/tokens.stylex';
+import { colors, fontSizes, media, space } from '@/styles/tokens.stylex';
 
 export default function HomePage() {
   return (
@@ -48,23 +49,14 @@ export default function HomePage() {
             <InstallCommand command={INSTALL_SNIPPET} />
           </Stack>
           <div {...stylex.props(styles.heroVisual)}>
-            <DecisionPreview />
+            <HeroStage
+              protocols={PROTOCOLS.map((protocol) => ({
+                name: protocol.name.replace(/ \(.+\)$/, ''),
+                by: protocol.by.split(',')[0],
+                url: protocol.links[0]?.url,
+              }))}
+            />
           </div>
-        </Container>
-
-        <Container as="section" aria-label="Protocols" xstyle={styles.protocols}>
-          <Text size="sm" tone="tertiary">
-            Works with
-          </Text>
-          <ul {...stylex.props(styles.protocolList)}>
-            {PROTOCOLS.map((protocol) => (
-              <li key={protocol.id}>
-                <a href={protocol.links[0]?.url} target="_blank" rel="noreferrer" {...stylex.props(styles.protocol)}>
-                  {protocol.name.replace(/ \(.+\)$/, '')}
-                </a>
-              </li>
-            ))}
-          </ul>
         </Container>
 
         <Feature title="Your limits, on every request" visual={<LimitsPreview />}>
@@ -140,7 +132,7 @@ const styles = stylex.create({
     display: { default: 'none', [media.sm]: 'inline-flex' },
   },
   hero: {
-    paddingTop: { default: space.xxxl, [media.md]: '128px' },
+    paddingTop: { default: space.xxl, [media.md]: space.huge },
     paddingBottom: space.xxl,
     textAlign: 'center',
   },
@@ -153,35 +145,7 @@ const styles = stylex.create({
   heroVisual: {
     display: 'flex',
     justifyContent: 'center',
-    marginTop: { default: space.xxl, [media.md]: space.xxxl },
-  },
-  protocols: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingBlock: space.xxl,
-    textAlign: 'center',
-  },
-  protocolList: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    columnGap: space.lg,
-    rowGap: space.xs,
-    listStyle: 'none',
-  },
-  protocol: {
-    fontSize: fontSizes.md,
-    fontWeight: fontWeights.medium,
-    letterSpacing: tracking.tight,
-    color: { default: colors.textSecondary, ':hover': colors.textStrong },
-    textDecoration: 'none',
-    borderRadius: radii.xs,
-    outlineStyle: { default: 'none', ':focus-visible': 'solid' },
-    outlineWidth: '2px',
-    outlineOffset: '2px',
-    outlineColor: colors.focusRing,
+    marginTop: { default: space.xl, [media.md]: space.xxl },
   },
   feature: {
     display: 'grid',
