@@ -5,9 +5,14 @@ import type { RequestLocation } from '@openbuy/merchant';
  * Vercel (`x-vercel-ip-*`) or Cloudflare (`cf-ip*`, with the "visitor
  * location headers" transform on). Undefined when neither is present, e.g. on
  * localhost.
+ *
+ * The shopping agent's requests come from this server, not from the person's
+ * device, so the agent says where the person is in `x-buyer-ip-*` headers,
+ * and those are read first. A CDN overwrites its own headers, so the agent
+ * cannot reuse them. A real store should treat an agent's word as a claim.
  */
 export function locationFromHeaders(headers: Headers): RequestLocation | undefined {
-  for (const prefix of ['x-vercel-ip-', 'cf-ip']) {
+  for (const prefix of ['x-buyer-ip-', 'x-vercel-ip-', 'cf-ip']) {
     const country = headers.get(`${prefix}country`);
     const lat = Number(headers.get(`${prefix}latitude`));
     const lon = Number(headers.get(`${prefix}longitude`));
@@ -18,13 +23,13 @@ export function locationFromHeaders(headers: Headers): RequestLocation | undefin
   return undefined;
 }
 
-/** The same location as CDN-style headers, for a request made on the person's behalf. */
+/** The person's location as headers, for a request the agent makes on their behalf. */
 export function locationHeaders(place: RequestLocation): Record<string, string> {
   return {
-    'x-vercel-ip-country': place.country,
-    ...(place.city ? { 'x-vercel-ip-city': encodeURIComponent(place.city) } : {}),
-    'x-vercel-ip-latitude': String(place.lat),
-    'x-vercel-ip-longitude': String(place.lon),
+    'x-buyer-ip-country': place.country,
+    ...(place.city ? { 'x-buyer-ip-city': encodeURIComponent(place.city) } : {}),
+    'x-buyer-ip-latitude': String(place.lat),
+    'x-buyer-ip-longitude': String(place.lon),
   };
 }
 
