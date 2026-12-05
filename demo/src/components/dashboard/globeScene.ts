@@ -1,7 +1,8 @@
 /**
  * Three.js globe, after https://stripe.com/blog/globe:
  *
- * - A semi-transparent ocean sphere with a fresnel rim and an atmosphere halo.
+ * - A solid ocean sphere with a fresnel rim and an atmosphere halo. It writes
+ *   depth, so the far side's dots and arcs stay hidden behind it.
  * - Land dots on a Fibonacci (sunflower) spiral via setFromSphericalCoords, so
  *   they never bunch up at the poles. Each dot is tagged with a country id read
  *   from a color-encoded PNG (getImageData), which drives grouped animations:
@@ -142,7 +143,7 @@ const oceanShader = {
     varying vec3 vView;
     void main() {
       float fresnel = pow(1.0 - max(dot(vNormal, vView), 0.0), 2.6);
-      gl_FragColor = vec4(mix(uOcean, uRim, fresnel * 0.85), 0.9 + fresnel * 0.1);
+      gl_FragColor = vec4(mix(uOcean, uRim, fresnel * 0.85), 1.0);
     }`,
 };
 
@@ -269,8 +270,8 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
       uniforms: oceanUniforms,
       vertexShader: oceanShader.vertex,
       fragmentShader: oceanShader.fragment,
-      transparent: true,
-      depthWrite: false,
+      // Solid and depth-writing: it hides the far side's dots and arcs, so the
+      // globe never looks see-through while it turns.
     }),
   );
   ocean.renderOrder = 0;
