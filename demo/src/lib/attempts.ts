@@ -40,8 +40,11 @@ export interface Attempt {
   agentOrigin: string | null;
   verified: boolean;
   productName: string;
-  /** Cents (EUR). */
-  amount: number;
+  /** Minor units (cents). Absent for browsing and cart requests. */
+  amount?: number;
+  currency?: string;
+  /** browse, cart or checkout. Absent means checkout (simulated traffic). */
+  stage?: 'browse' | 'cart' | 'checkout';
   outcome: Outcome;
   /** HTTP status the agent got. */
   status: number;
@@ -70,12 +73,22 @@ export interface Attempt {
 
 export const OUTCOMES: Outcome[] = ['paid', 'needs_approval', 'blocked', 'rejected'];
 
+/** A purchase (checkout with an amount): what the globe draws and the totals count. */
+export const isCheckout = (attempt: Pick<Attempt, 'stage' | 'amount'>): attempt is Attempt & { amount: number } =>
+  (attempt.stage ?? 'checkout') === 'checkout' && attempt.amount !== undefined;
+
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   paid: 'Paid',
   needs_approval: 'Needs OK',
   blocked: 'Blocked',
   rejected: 'Rejected',
 };
+
+/** Badge text for an attempt: an allowed browse or cart request is "Allowed", not "Paid". */
+export function outcomeLabel(attempt: Pick<Attempt, 'outcome' | 'stage'>): string {
+  const browsing = attempt.stage !== undefined && attempt.stage !== 'checkout';
+  return browsing && attempt.outcome === 'paid' ? 'Allowed' : OUTCOME_LABEL[attempt.outcome];
+}
 
 export const APPROVAL_LABEL: Record<ApprovalStatus, string> = {
   pending: 'Waiting for the person',

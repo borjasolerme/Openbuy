@@ -6,12 +6,8 @@ import type { ApprovalStatus, Attempt, AttemptOrigin, Outcome } from './attempts
  * an SDK decision is mapped with `paymentFromDecision`. Browse and cart
  * decisions have no amount, and some requests have no location.
  */
-export type PaymentDetail = Omit<Attempt, 'id' | 'storeId' | 'amount' | 'from'> & {
-  amount?: number;
+export type PaymentDetail = Omit<Attempt, 'id' | 'storeId' | 'from'> & {
   from?: AttemptOrigin;
-  /** browse, cart or checkout (SDK decisions only). */
-  stage?: string;
-  currency?: string;
 };
 
 /** The dashboard's outcome for an SDK decision: 403 is a limit (blocked); 401, 422 and 429 are refusals. */
@@ -66,6 +62,6 @@ export function approvalsByAttempt(events: readonly (DecisionEvent | ApprovalEve
   return answers;
 }
 
-/** True once the money moved: paid at once, or approved by the person. */
-export const isPaid = (payment: Pick<PaymentDetail, 'outcome' | 'approval'>) =>
-  payment.outcome === 'paid' || payment.approval === 'approved';
+/** True once the money moved: a checkout paid at once, or approved by the person. */
+export const isPaid = (payment: Pick<PaymentDetail, 'outcome' | 'approval' | 'stage'>) =>
+  (payment.stage ?? 'checkout') === 'checkout' && (payment.outcome === 'paid' || payment.approval === 'approved');

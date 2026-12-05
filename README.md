@@ -434,6 +434,13 @@ node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
 
 ## Payment details
 
+The Globe and Activity tabs share one live attempt log (`AttemptsProvider`):
+every decision the SDK reports (browse, cart and checkout), plus the demo
+store's simulated traffic. The Globe tab shows the latest 12 with a link to
+Activity, which lists them all with filters (Paid, Waiting for OK, Refused;
+they don't overlap). A payment and its updates, such as the person's answer,
+show up in both tabs at once. The globe and the totals count checkouts only.
+
 Click any payment, in the globe's log or in Activity, to open its details:
 
 - **Buyer:** who the purchase was for (name and email), as the store or the

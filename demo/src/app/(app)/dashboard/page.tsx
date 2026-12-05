@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { AccountProvider } from '@/components/dashboard/AccountContext';
 import { Activity } from '@/components/dashboard/Activity';
+import { AttemptsProvider } from '@/components/dashboard/AttemptsContext';
 import { DashboardTabs } from '@/components/dashboard/DashboardTabs';
 import { GuardrailsEditor } from '@/components/dashboard/GuardrailsEditor';
 import { SdkGuide } from '@/components/dashboard/SdkGuide';
@@ -16,15 +17,18 @@ export default function DashboardPage() {
   return (
     <DemoPage eyebrow="Dashboard" title="Your store" size="lg">
       <AccountProvider>
-        <DashboardTabs
-          tabs={[
-            { id: 'globe', label: 'Globe', content: <StoreDashboard /> },
-            { id: 'activity', label: 'Activity', content: <Activity /> },
-            { id: 'guardrails', label: 'Guardrails', content: <GuardrailsEditor /> },
-            { id: 'try', label: 'Try it', content: <TryIt /> },
-            { id: 'sdk', label: 'SDK', content: <SdkGuide /> },
-          ]}
-        />
+        {/* One live attempt log, shared by the Globe and Activity tabs. */}
+        <AttemptsProvider>
+          <DashboardTabs
+            tabs={[
+              { id: 'globe', label: 'Globe', content: <StoreDashboard /> },
+              { id: 'activity', label: 'Activity', content: <Activity /> },
+              { id: 'guardrails', label: 'Guardrails', content: <GuardrailsEditor /> },
+              { id: 'try', label: 'Try it', content: <TryIt /> },
+              { id: 'sdk', label: 'SDK', content: <SdkGuide /> },
+            ]}
+          />
+        </AttemptsProvider>
       </AccountProvider>
     </DemoPage>
   );

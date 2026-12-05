@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Badge, Button, Code, Eyebrow, Heading, Stack, Tag, Text } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
-import { APPROVAL_LABEL, CHECK_LABEL, OUTCOME_LABEL, type ApprovalStatus, type Outcome } from '@/lib/attempts';
+import { APPROVAL_LABEL, CHECK_LABEL, outcomeLabel, type ApprovalStatus, type Outcome } from '@/lib/attempts';
 import { isPaid, type PaymentDetail } from '@/lib/payment-details';
 import { formatEur } from '@/lib/products';
 import { colors, fonts, fontSizes, fontWeights, media, radii, shadows, space } from '@/styles/tokens.stylex';
@@ -85,7 +85,7 @@ function Body({ payment, close }: { payment: PaymentDetail; close: () => void })
 
       <Stack direction="row" gap="xs" wrap align="center">
         <Badge tone={OUTCOME_TONE[p.outcome]} dot>
-          {OUTCOME_LABEL[p.outcome]} · {p.status}
+          {outcomeLabel(p)} · {p.status}
         </Badge>
         {p.approval ? (
           <Badge tone={APPROVAL_TONE[p.approval]} dot>

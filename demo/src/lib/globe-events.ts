@@ -5,16 +5,15 @@ import type { Account } from './platform';
 import { DEMO_STORE, storeIdForEmail } from './stores';
 
 /**
- * Put a checkout decision reported by an account's SDK on that account's
- * globe. Browsing and cart requests are not purchases, so they are left out.
+ * Put a decision reported by an account's SDK in that account's attempt log,
+ * which the Globe and Activity tabs share. Every stage is logged; only
+ * checkouts are drawn on the globe and counted in the totals (isCheckout).
  */
 export function recordOnGlobe(account: Account, event: DecisionEvent): void {
-  if (event.stage !== 'checkout' || event.amount === undefined) return;
   const payment = paymentFromDecision(event, account.id);
   recordAttempt({
     ...payment,
     storeId: storeIdForEmail(account.email),
-    amount: event.amount,
     // Without a location, the request is drawn as coming from the store's own city.
     from: payment.from ?? { city: 'Unknown location', country: DEMO_STORE.country, lat: DEMO_STORE.lat, lon: DEMO_STORE.lon },
   });
