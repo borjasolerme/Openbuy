@@ -315,17 +315,19 @@ npm run typecheck   # all workspaces
 
 **Try it:** open http://localhost:3000 and log in with the demo account
 (`demo@openbuy.dev` / `openbuy-demo`, also shown on the login page), or sign up
-to get a fresh account. The dashboard has four tabs:
+to get a fresh account. The dashboard has five tabs:
 
-1. **Try it:** a small demo store connected to your account with the SDK, as a
+1. **Globe:** a 3D globe of the store's transactions, with a live log. For the
+   demo store it shows simulated traffic, decided by the SDK's own rules.
+2. **Try it:** a small demo store connected to your account with the SDK, as a
    company's store would be. Press "Buy signed" on each product: with the
    default guardrails the €120 keyboard pays at once, the €340 headphones need
    the person's OK, and the €650 camera is blocked.
-2. **Activity:** answer «Pay €340.00 to Demo store?» with Yes and the code
+3. **Activity:** answer «Pay €340.00 to Demo store?» with Yes and the code
    `123`, or with No. Below is every attempt your stores reported.
-3. **Guardrails:** change, add or remove your guardrails and save them. Buy
+4. **Guardrails:** change, add or remove your guardrails and save them. Buy
    again in "Try it" a couple of seconds later and the decision follows them.
-4. **SDK:** your API key and the code to connect your own store.
+5. **SDK:** your API key and the code to connect your own store.
 
 The payment is simulated: no bank or card is involved yet. The demo app's
 routes are listed in [demo/README.md](demo/README.md#routes).
@@ -361,14 +363,17 @@ packages/merchant/              @openbuy/merchant, the SDK the store installs
 demo/                           Next.js app: public site, demo store, bank page, dashboard
   src/app/page.tsx              homepage
   src/app/(auth)/               login, signup
-  src/app/(app)/dashboard/      the product: one page with Activity, Guardrails, Try it and SDK tabs
+  src/app/(app)/dashboard/      the product: one page with Globe, Activity, Guardrails, Try it and SDK tabs
   src/app/(app)/design-system/  design system showcase, served in development only
   src/app/api/v1/               platform API: accounts, policy, events (what the SDK talks to)
   src/app/api/demo-store/       the demo store, one per account: products, checkout, approvals, receipts
-  src/components/dashboard/     the dashboard's tabs, including the guardrails editor
+  src/app/api/stores/           the globe's attempt log (GET) and live stream (Server-Sent Events)
+  src/components/dashboard/     the dashboard's tabs: StoreDashboard and Globe (three.js), guardrails editor, …
   src/lib/platform.ts           accounts, API keys, guardrails and events (a JSON file, for the demo)
   src/lib/openbuy.ts            the demo store's SDK client, connected to an account
   src/lib/checkout.ts           the store's checkout: run the SDK, then pay, ask or refuse
+  src/lib/attempts.server.ts    the globe's in-memory attempt log and its simulator
+  public/globe/                 countries.png + countries.json for the globe (built by scripts/build-globe-map.mjs)
   src/styles/, src/components/  design system (see demo/README.md)
 demo/agent/                     demo AI agent built with Mastra
   src/agent.ts                  agent + tools (list-products, checkout, check-approval); signing TODO
@@ -377,6 +382,48 @@ demo/agent/                     demo AI agent built with Mastra
 
 The SDK uses only web-standard `Request` and `Response`, so it isn't tied to
 Next.js: the same code can run in Hono, Bun or Express.
+
+## Dashboard globe
+
+The dashboard's Globe tab shows every attempt on the signed-in person's store on a 3D globe
+(three.js), with an arc from where the agent's request came from to the store,
+colored by result (paid, needs OK, blocked, rejected), plus 24-hour totals and
+the latest attempts. It updates live over Server-Sent Events.
+
+How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
+
+- **Three layers:** a semi-transparent ocean sphere with a fresnel rim and a
+  halo, twinkling land dots, and animated arcs with landing rings.
+- **Dot placement:** a Fibonacci (sunflower) spiral via `setFromSphericalCoords`,
+  so dots don't bunch up at the poles.
+- **Country mapping:** `public/globe/countries.png` encodes a country id in each
+  land pixel (`id = R * 256 + G`, `B = 255` marks land). The scene reads it with
+  `getImageData`, tags every dot with its country, and animates countries as a
+  group: those with attempts glow, and pulse when a new one arrives.
+- **Performance:** renders with `setAnimationLoop` only while the globe is on
+  screen and the tab is visible, antialias off and pixel ratio capped at 2,
+  resizes batched per frame. three.js loads in its own chunk, only on the
+  dashboard. Reduced motion turns off rotation and arc animation.
+- **Theme:** colors come from design tokens (read from hidden swatches), so the
+  globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
+
+**Data.** There's no database yet: attempts live in memory in the server
+process (`attempts.server.ts`) and reset on restart. The demo account runs the
+demo store, whose attempts are **simulated** (labelled "Simulated data") by a
+generator decided by the SDK's own `decideCheckout` with the default
+guardrails, and that only runs while someone watches. Other accounts get their
+own empty store. The globe is not yet fed by the SDK's reports (the Activity
+tab is); connecting it means calling `recordAttempt()` for each reported
+decision. The store API doesn't check who is asking
+(demo auth is client-side), so a real backend must authorize it.
+
+To regenerate the country map (Natural Earth, public domain):
+
+```sh
+cd demo
+curl -sLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson
+node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
+```
 
 ## Design system
 
@@ -402,7 +449,8 @@ build.
 | SDK: approvals (Yes, No, no answer in 10 min) | Done, tested |
 | SDK: signed receipt and dispute evidence | Done, tested |
 | SDK on npm | Not published |
-| Dashboard: activity, guardrails editor, try it, SDK guide | Working, with a simulated payment; globe TODO |
+| Dashboard: activity, guardrails editor, try it, SDK guide | Working, with a simulated payment |
+| Dashboard: 3D globe with a live log | Working, on simulated attempts; not yet fed by the SDK's reports |
 | Accounts and API keys | Working for the demo: accounts in a JSON file, keyed by the email of a client-side login |
 | Dashboard access | Client-side demo login only; the account API checks the key, the demo-store routes check nothing |
 | Payments (OBP, Stripe) | TODO |

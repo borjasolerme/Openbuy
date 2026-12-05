@@ -4,9 +4,20 @@ import { Container, Eyebrow, Heading, Stack } from '@/components/ui';
 import { space } from '@/styles/tokens.stylex';
 
 /** Page title + content for the signed-in demo pages (the header is in the (app) layout). */
-export function DemoPage({ eyebrow, title, children }: { eyebrow: string; title: string; children: ReactNode }) {
+export function DemoPage({
+  eyebrow,
+  title,
+  size = 'md',
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  /** Content width: md (880px) by default, lg (1200px) for wide pages like the dashboard. */
+  size?: 'md' | 'lg';
+  children: ReactNode;
+}) {
   return (
-    <Container as="main" size="md" xstyle={styles.main}>
+    <Container as="main" size={size} xstyle={styles.main}>
       <Stack gap="xl">
         <Stack gap="xs">
           <Eyebrow>{eyebrow}</Eyebrow>
