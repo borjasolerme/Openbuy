@@ -31,6 +31,12 @@ createOpenbuy({
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
   policy: { verified: { autoApproveMax: money(100) } },
 });
+
+createOpenbuy({
+  merchant: 'Your store',
+  trustedAgents: [{ name: 'shopping-agent', profile: 'https://agent.example/.well-known/ucp' }],
+  mandateIssuers: [{ name: 'Demo wallet', keys: [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }] }],
+});
 openbuy.updatePolicy({ verified: { autoApproveMax: money(400), blockAbove: null } });
 policyToCode(openbuy.policy);
 definePolicy(policyToInput(openbuy.policy));

@@ -3,8 +3,8 @@
 The SDK a store installs to accept purchases from AI agents.
 
 It runs on your server. For every request it tells you one of three things:
-**allow** it, **ask the person** first, or **reject** it. It works the same way
-whichever agent protocol the request uses.
+allow it, ask the person first, or reject it. It works the same way whichever
+agent protocol the request uses.
 
 > **Status:** early. The checks, signature verification, approvals and receipts
 > work and are tested. Payments are yours to make. See [Known gaps](#known-gaps)
@@ -120,8 +120,8 @@ turns the rate limit off.
 
 Amounts are integers in minor units; `money(300)` is `30000`.
 
-**Decisions are deterministic.** A decision depends only on the policy, the
-request and what was already spent: no model, no randomness. The rules are a
+**The rules are deterministic.** Their outcome depends only on the policy, the
+request and what was already spent, with no model and no randomness. They are a
 pure function you can call yourself to preview or test a policy:
 
 ```ts
@@ -161,7 +161,7 @@ createOpenbuy({
   bought, where the request came from and who it was for when known (below).
   Never a payment credential.
 
-Optional `evaluate` fields make the dashboard more useful:
+These optional `evaluate` fields are shown in the dashboard:
 
 ```ts
 openbuy.evaluate(request, {
@@ -176,7 +176,7 @@ openbuy.evaluate(request, {
 one. Otherwise it's what the agent sent in the body as `buyer`: ACP's shape
 (`first_name`, `last_name`, `email`) or a plain `{ name, email }` (see
 `readBuyer`). Phone numbers and addresses are not kept. What an agent sends is
-a claim, not verified, so don't use it to authorize anything.
+not verified, so don't use it to authorize anything.
 
 The account API is three calls, all with `Authorization: Bearer <api key>`:
 `GET /api/v1/policy`, `PUT /api/v1/policy` (the dashboard) and
@@ -229,6 +229,7 @@ What `evaluate()` answers, with the default policy. Each row has a test.
 | Visa body objects not bound to the signature | reject | 401 | `body_binding_mismatch` |
 | Amount above what a mandate allows | reject | 403 | `mandate_exceeded` |
 | Mandate expired, in another currency, or for another store | reject | 403 | `mandate_expired`, `mandate_currency_mismatch`, `mandate_merchant_mismatch` |
+| Mandate from an issuer in `mandateIssuers` that does not verify | reject | 403 | `mandate_invalid` |
 | Same `Idempotency-Key`, same endpoint and request | the first decision again, `replayed: true` | | |
 | Same `Idempotency-Key`, same endpoint, different request | reject | 422 | `idempotency_conflict` |
 | Same `Idempotency-Key` on another endpoint | evaluated on its own | | |
@@ -263,21 +264,21 @@ Two things run before the checks:
 (`{ type, code, message }`, with the `Idempotency-Key` echoed back) and any
 other request as `{ error: { code, message }, attempt_id }`.
 
-A request with **no** signature is not an error: it is an unknown agent with
-lower limits (or refused, with `unknown: 'block'`). A request with a **bad**
-signature is always rejected at checkout.
+A request with no signature comes from an unknown agent, which gets lower
+limits (or is refused, with `unknown: 'block'`). A request with a bad signature
+is always rejected at checkout.
 
 ## Protocols
 
-The five protocols answer different questions, so they combine instead of
-competing. The SDK translates each one into a single model, and the checks only
-read that model.
+The protocols answer different questions, so one request can use several. The
+SDK translates each one into a single model, and the checks only read that
+model.
 
 | Question | Protocols | In the model |
 | -------- | --------- | ------------ |
-| Who is the agent? | Web Bot Auth, Visa Trusted Agent Protocol, Mastercard Agent Pay | `AgentIdentity` |
+| Who is the agent? | Web Bot Auth, Visa Trusted Agent Protocol, Mastercard Agent Pay, UCP request signatures | `AgentIdentity` |
 | What did the person authorize? | AP2 mandates, ACP allowance, Stripe Shared Payment Token limits | `Mandate` |
-| How is the checkout done? | ACP (`/checkout_sessions`), UCP carrying AP2, your own endpoint | `CheckoutIntent` |
+| How is the checkout done? | ACP (`/checkout_sessions`), UCP (`/checkout-sessions`) carrying AP2, your own endpoint | `CheckoutIntent` |
 | What does it pay with? | Stripe SPT (`spt_…`), network tokens, AP2 payment mandate | `PaymentCredential` |
 
 | Protocol | By | Documentation |
@@ -307,10 +308,26 @@ signatures with different parameters. The signature's `tag` picks the profile:
 Tags are matched without regard to case: Mastercard writes its tag both
 `agent-pay-auth` and `Agent-pay-auth`.
 
-Add or change tags with `signatureProfiles`. The algorithm may be written
-`ed25519` (the registered name) or `Ed25519`. A `Signature` header without
-`Signature-Input` is not an RFC 9421 signature (ACP has its own `Signature`
-header), so such a request is an unknown agent, not a rejected one.
+Add or change tags with `signatureProfiles`.
+
+The signing key can be any of these. The algorithm follows from the key: a
+signature may name it in `alg`, but can't pick one the key is not for.
+
+| Key | `alg` |
+| --- | ----- |
+| Ed25519 (`OKP`) | `ed25519` (the registered name), also written `Ed25519` |
+| ECDSA P-256 (`EC`) | `ecdsa-p256-sha256` |
+| ECDSA P-384 (`EC`) | `ecdsa-p384-sha384` |
+| RSA, 2048 bits or more | `rsa-pss-sha512` or `rsa-v1_5-sha256` |
+
+When a signature covers `content-digest`, the body must match that header
+(`sha-256` or `sha-512`), or the request is rejected with `invalid_signature`.
+The SDK reads a clone of the request to compare them, so call `evaluate` before
+reading the body yourself, or pass it a clone.
+
+A `Signature` header without `Signature-Input` is not an RFC 9421 signature (ACP
+has its own `Signature` header), so such a request is treated as an unknown
+agent.
 
 **Both `Signature-Agent` formats are accepted.** Cloudflare verifies the string
 form (`"https://agent.example"`) and rejects the dictionary form from later
@@ -330,28 +347,78 @@ createOpenbuy({
     // A card network registry: no Signature-Agent, so give the directory URL or the keys
     { name: 'visa-agents', network: 'visa', directoryUrl: 'https://…' },
     { name: 'my-agent', keys: [{ kty: 'OKP', crv: 'Ed25519', x: '…' }] },
+    // A UCP agent: keys come from the profile it names in UCP-Agent
+    { name: 'shopping-agent', profile: 'https://agent.example/.well-known/ucp' },
   ],
 });
 ```
 
-Key directories are fetched over HTTPS and cached for an hour.
+Key directories and UCP profiles are fetched over HTTPS and cached for an hour.
+
+**UCP request signatures.** A [UCP signature](https://ucp.dev/specification/signatures/)
+is RFC 9421 without a `tag`. A signed request with no `tag` and a
+`UCP-Agent: profile="…"` header is verified as UCP:
+
+- The profile URL must be the `profile` of a trusted agent, exactly as the
+  agent sends it. Otherwise the request gets `401 untrusted_agent`.
+- The key is the one with that `keyid` in the trusted agent's `keys`, or in the
+  `keys` of the profile document.
+- The signature must cover `@method`, `@authority`, `@path` and `ucp-agent`,
+  plus `@query` when the URL has one, `idempotency-key` on POST, PUT, PATCH and
+  DELETE, and `content-digest` and `content-type` when there is a body.
+- A signature whose `created` is more than 24 hours old is refused. UCP does
+  not require `created`, and a signature without it has no age check.
+- UCP leaves replay protection to the `Idempotency-Key`: a repeated key gets
+  the first decision back.
+
+The identity is recorded with protocol `ucp` and tag `ucp`. The stage check
+(check 3) does not apply to it.
 
 ### Mandates
 
-A mandate is what the person authorized. **It can only make limits stricter:**
+A mandate is what the person authorized. It can only make limits stricter:
 the effective limit is the minimum of your rules and every mandate present. A
 €900 mandate does not raise your €300 auto-approve limit; a €150 mandate lowers
-it. An expired mandate, one in another currency, or one for another merchant
+it. An expired mandate, one in another currency, or one for another store
 rejects the checkout.
 
 - **AP2 v0.2.** Checkout and Payment mandates, each open or closed, as SD-JWTs.
   Found automatically in a UCP body (`ap2.checkout_mandate` and payment
-  instrument tokens), or read one yourself with `readAp2Mandates(sdJwt)`.
+  instrument tokens), or read one yourself with
+  `readAp2Mandates(sdJwt, { issuers })`. Verified for the issuers you list
+  (below).
 - **ACP.** `mandateFromAcpAllowance(allowance)`.
 - **Stripe.** `mandateFromStripeSpt(token)` for a Shared Payment Token you
   retrieved from Stripe.
 
 Pass mandates you obtained yourself with `evaluate(request, { mandates })`.
+
+**Verifying AP2 mandates.** List the issuers whose mandates you accept
+(wallets, credential providers, agent providers) with their public keys:
+
+```ts
+createOpenbuy({
+  merchant: 'Your store',
+  mandateIssuers: [{ name: 'Demo wallet', keys: [{ kty: 'EC', crv: 'P-256', x: '…', y: '…' }] }],
+});
+```
+
+A mandate chain from a listed issuer is checked the way AP2's reference SDK
+checks it:
+
+- the first token's signature, with the issuer key its header names by `kid`
+  (the key's own `kid` or its RFC 7638 thumbprint);
+- each later token's signature, with the key the token before it delegated in
+  `cnf.jwk`;
+- the `sd_hash` or `issuer_jwt_hash` that binds each token to the one before it;
+- expiry and issue times, with 5 minutes of clock skew.
+
+Its mandates get `verified: true` and the issuer's name. If any check fails,
+the request is refused with `403 mandate_invalid`. A mandate from an issuer
+you don't list, or read with no `mandateIssuers`, keeps `verified: false`: it
+still only makes limits stricter, but it is not proof that the person approved
+anything. `test/mandates.test.ts` runs the verifier on chains made by AP2's
+reference SDK.
 
 ## Asking the person
 
@@ -455,7 +522,7 @@ return Response.json({
   from it.
 - `payment_reference` is the bank's or processor's id: what to give them in a
   dispute. The agent should not read it out unless asked.
-- `item` is `evaluate`'s `description`, which is now part of the signed receipt.
+- `item` is `evaluate`'s `description`, which is part of the signed receipt.
 - Never send the person a link they cannot open, such as your payment
   provider's dashboard.
 
@@ -643,8 +710,10 @@ const decision = await openbuy.evaluate(await agent.sign(request), { amount: 20_
 ```
 
 `createTestAgent({ signatureAgent })` takes `'string'`, `'dictionary'` or
-`'none'` (a card-network agent). `agent.sign(request, { tag })` signs with any
-tag.
+`'none'` (a card-network agent), and `createTestAgent({ key })` any key type the
+SDK verifies (`'ed25519'`, `'es256'`, `'es384'`, `'rsa-pss-sha512'`,
+`'rsa-v1_5-sha256'`). `agent.sign(request, { tag })` signs with any tag, and
+`agent.sign(request, { ucp: true })` signs the UCP way.
 
 ## Extending it
 
@@ -652,6 +721,7 @@ tag.
 | ------ | --- |
 | `account` | Your Openbuy account: guardrails from the dashboard, decisions reported to it. See [Guardrails from your Openbuy account](#guardrails-from-your-openbuy-account). |
 | `policy` | Your rules in code, or the fallback with an `account`. See [Your rules: the policy](#your-rules-the-policy). |
+| `mandateIssuers` | Issuers whose AP2 mandates are verified. See [Mandates](#mandates). |
 | `acpVersions` | The ACP `API-Version` values your checkout implements. |
 | `store` | Where limits, nonces, approvals, idempotency keys and the attempt log live. Implement `OpenbuyStore` over Redis or a database when you run more than one server process. The default is in memory. |
 | `signatureProfiles` | New or changed signature tags. |
@@ -684,18 +754,19 @@ above `blockAbove`, charging more than the price evaluated).
 
 ## Known gaps
 
-- **AP2 signatures are not verified.** The SDK reads what a mandate says
-  (`verified: false`) but does not check the issuer signature, key binding or
-  `sd_hash` chain. Safe for limits, since mandates only restrict; not proof of
-  approval.
+- **AP2 mandates signed with a certificate (`x5c`) are not verified.** AP2's
+  reference SDK accepts an X.509 chain as the first token's signer. The SDK
+  does not validate certificates, so it reads such a chain with
+  `verified: false`, as it does one from an issuer you don't list.
 - **Visa body objects are bound, not verified.** `agenticConsumer` and
   `agenticPaymentContainer` must repeat the HTTP signature's `nonce` and key,
   but their own signatures are not checked, and what they carry (the consumer's
   id token, country, device data, card metadata) is not read. Visa's
   [specification](https://developer.visa.com/docs/trusted-agent-protocol/trusted-agent-protocol-specifications)
   leaves a mismatch in the consumer object to the merchant; the SDK refuses it.
-- **Key directory responses are not signature-checked.** They are trusted
-  because they come over HTTPS from an origin you listed.
+- **Key directory and UCP profile responses are not signature-checked.** They
+  are trusted because they come over HTTPS from an origin or profile URL you
+  listed.
 - **ACP.** Its own `Signature` and `Timestamp` headers are not verified. There
   is no 409 answer while the first request with a key is still in flight, and
   no order webhooks. `Idempotency-Key` replays are handled for decisions;
@@ -704,15 +775,9 @@ above `blockAbove`, charging more than the price evaluated).
   allowed payees are ignored: line items, execution date, recurrence, allowed
   instruments. The merchant's own AP2 duties (signing the checkout, returning
   receipts) are not implemented.
-- **Web Bot Auth.** RSA and EC keys are not supported. `Content-Digest` is not
-  compared with the body, so a signature that covers it does not yet prove the
-  body was not changed. The SDK follows the string and dictionary forms of
+- **Web Bot Auth.** The SDK follows the string and dictionary forms of
   `Signature-Agent`; the current draft is
   [draft-ietf-webbotauth-httpsig-protocol](https://datatracker.ietf.org/wg/webbotauth/documents/).
-- **UCP** (Universal Commerce Protocol). AP2 mandates carried in a UCP checkout
-  are read, and `/checkout-sessions/…` is treated as a checkout. UCP's own
-  request signature (no `tag`, ES256, key from the `UCP-Agent` profile) is not
-  supported: such a request is refused as an invalid signature.
 - **Signals the SDK does not read yet**, which a decision model could use:
   ACP's `buyer.authentication_status`, `risk_signals` and 3-D Secure result;
   AP2's `risk_data`; Visa's contextual data; the age of the signature. The
@@ -730,11 +795,16 @@ above `blockAbove`, charging more than the price evaluated).
   read. Registering an agent needs Mastercard onboarding: there is no public API.
 - **Visa** has not published its final key directory URL. Set `directoryUrl`
   or `keys` on the trusted agent.
-- **Ed25519 only.** RSA-PSS is not supported, and neither is the non-standard
+- **Visa TAP's `rsa-pss-sha256`** is not accepted: the SDK takes RSA-PSS as
+  `rsa-pss-sha512`, the name RFC 9421 registers. Neither is the non-standard
   `keyId` spelling Visa's sample agent uses.
 - **A mandate's total budget** is applied as the monthly limit, not tracked per mandate.
 - **Limits are per agent, not per person.** The SDK doesn't know which customer
   an agent acts for yet, so one agent's spend is one bucket.
+- **ECDSA and RSA keys and UCP signatures have no dedicated tests yet.** The
+  test agent can sign with each (`key`, `ucp: true`), but no test does yet.
+- **Not tested with live agent traffic.** The tests use the SDK's own test
+  agent and, for AP2, chains made by AP2's reference SDK.
 - **No license yet**, and not published to npm.
 
 ## Design practices

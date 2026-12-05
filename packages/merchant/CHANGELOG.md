@@ -58,20 +58,30 @@ Nothing has been published to npm yet. This is what the first release will conta
   `@authority`; `alg` may be written `Ed25519`; a `Signature` header without
   `Signature-Input` is not treated as an RFC 9421 signature.
 - Mastercard Agent Pay's `agent-pay-auth` tag; tags are matched without regard to case.
-- The risk hook runs with a deadline (`riskTimeoutMs`) and can no longer throw
-  out of `evaluate()` or stall a checkout.
-- `PROTOCOLS` lists, per protocol, what the SDK follows and what it doesn't.
 - One RFC 9421 verifier for Web Bot Auth, Visa Trusted Agent Protocol and
-  Mastercard Agent Pay (Ed25519), with per-tag signature profiles, both
-  `Signature-Agent` formats and cached key directories.
-- Mandates that only make limits stricter: AP2 v0.2 (`readAp2Mandates`, read
-  without signature verification), ACP allowances and Stripe Shared Payment
-  Token limits; UCP bodies and Visa TAP body binding.
+  Mastercard Agent Pay, with per-tag signature profiles, both
+  `Signature-Agent` formats and cached key directories. Keys may be Ed25519,
+  ECDSA P-256 or P-384, or RSA (2048 bits or more). When a signature covers
+  `content-digest`, the body must match it.
+- UCP request signatures: a request with no `tag` that names its profile in
+  `UCP-Agent` is verified with a key from that profile, for agents listed with
+  `TrustedAgent.profile`.
+- Mandates that only make limits stricter: AP2 v0.2 (`readAp2Mandates`), ACP
+  allowances and Stripe Shared Payment Token limits; UCP bodies and Visa TAP
+  body binding.
+- AP2 mandate chain verification for the issuers in `mandateIssuers`: issuer
+  signature, delegated keys, `sd_hash` or `issuer_jwt_hash` binding, and
+  expiry, tested against chains made by AP2's reference SDK. A chain from a
+  listed issuer that fails is refused with the new reject code
+  `mandate_invalid`.
 - Approvals: `requestApproval`, `resolveApproval`, `getApproval`,
   `listApprovals`, `approvalResponse`, with expiry after the policy's timeout.
 - Signed receipts (`issueReceipt`, `verifyReceipt`, `generateReceiptKey`) and
   `disputeEvidence`.
 - `explainDecision()` for a readable trace of a decision.
 - `OpenbuyStore` and `createMemoryStore()`.
-- `PROTOCOLS`: names, owners, documentation links and support level.
-- `@openbuy/merchant/testing`: `createTestAgent()` and `directoryFetch()`.
+- `PROTOCOLS`: names, owners, documentation links, support level, and what the
+  SDK follows and doesn't yet for each protocol.
+- `@openbuy/merchant/testing`: `createTestAgent()`, which signs with any key
+  type the SDK verifies (`key`) and the UCP way (`ucp: true`), and
+  `directoryFetch()`.

@@ -30,16 +30,18 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
     answers: 'Who is the agent?',
     summary:
       "The agent signs every request with its own key (RFC 9421). The store checks the signature against the public key the agent's company publishes.",
-    support: 'Signatures verified (Ed25519). Both Signature-Agent formats accepted. Key directories fetched and cached.',
+    support:
+      'Signatures verified (Ed25519, ECDSA P-256 and P-384, RSA). Both Signature-Agent formats accepted. Key directories fetched and cached.',
     follows: [
-      'RFC 9421 signature with tag "web-bot-auth", verified with Ed25519',
+      'RFC 9421 signature with tag "web-bot-auth", verified with Ed25519, ECDSA P-256 or P-384, or RSA (2048 bits or more)',
       'Required parameters: created, expires, keyid (JWK thumbprint), tag',
       'The signature must cover @authority or @target-uri, and signature-agent when that header is sent',
       'Signature-Agent as a string (Cloudflare) or a dictionary (later IETF drafts)',
       'Key directory at /.well-known/http-message-signatures-directory, over HTTPS, cached for an hour',
       'Nonce replay protection, and at most 24 hours of validity',
+      'Content-Digest compared with the body when the signature covers it',
     ],
-    gaps: ['RSA and EC keys', "The key directory response's own signature is not checked"],
+    gaps: ["The key directory response's own signature is not checked"],
     level: 'verified',
     links: [
       { label: 'Cloudflare docs', url: 'https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/' },
@@ -67,7 +69,7 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
     gaps: [
       "The body objects' own signatures are not verified, and their field names are not confirmed against Visa's specification",
       "Visa's key directory URL is not published: configure directoryUrl or keys",
-      'RSA keys (rsa-pss-sha256), and the non-standard keyId spelling of the sample agent',
+      'RSA keys signing with rsa-pss-sha256 (RSA-PSS is accepted as rsa-pss-sha512), and the non-standard keyId spelling of the sample agent',
     ],
     level: 'verified',
     links: [
@@ -153,15 +155,16 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
     summary:
       'Signed mandates (SD-JWT) say what the agent may buy and for how much, open for an agent acting alone or closed for one specific purchase.',
     support:
-      'Checkout and Payment mandates read and applied as limits, also when carried by UCP. Mandate signatures are not verified yet.',
+      'Checkout and Payment mandates read and applied as limits, also when carried by UCP. Chains from the issuers you list are verified.',
     follows: [
       'v0.2 mandate types: checkout and payment, each open or closed, as SD-JWT with selective disclosure',
       'Constraints applied: payment.amount_range, payment.budget, checkout.allowed_merchants, payment.allowed_payees',
       'The amount and payee of a closed payment mandate, and mandate expiry',
       'Mandates carried by UCP: ap2.checkout_mandate and payment instrument tokens',
+      'Chain verification for listed issuers (mandateIssuers): issuer signature, delegated keys (cnf.jwk), sd_hash or issuer_jwt_hash binding, expiry. Tested against chains made by AP2\'s reference SDK',
     ],
     gaps: [
-      'Mandate signatures (issuer, key binding, sd_hash chain) are not verified',
+      'Chains signed with an X.509 certificate (x5c) are not verified, and neither are chains from issuers you do not list',
       'Other constraints are ignored: line items, execution date, recurrence, allowed instruments',
       "The merchant's own duties: signing the checkout, and returning checkout and mandate receipts",
     ],
