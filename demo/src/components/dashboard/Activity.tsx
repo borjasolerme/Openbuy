@@ -40,8 +40,8 @@ export function Activity() {
           <Stack gap="xxs">
             <Text weight="medium">Waiting for the person</Text>
             <Text size="sm" tone="secondary">
-              In production the person answers in their bank’s app. Here you answer for them: Yes needs the sandbox
-              code 123. No answer in time, or No, and the agent gets 402.
+              In production the person answers in their bank’s app. Here you answer for them. If they say No or
+              don’t answer in time, the agent gets 402.
             </Text>
           </Stack>
           <PendingApprovals />
@@ -51,10 +51,11 @@ export function Activity() {
         <Stack gap="md">
           <Stack gap="xxs">
             <Text weight="medium">Log of every attempt</Text>
-            <Text size="xs" tone="tertiary">
-              The same log as the globe, live: every request your stores reported through the SDK
-              {store?.simulated ? ', plus the demo store’s simulated traffic' : ''}. Click one for its details.
-            </Text>
+            {store?.simulated ? (
+              <Text size="xs" tone="tertiary">
+                Includes the demo store’s simulated traffic.
+              </Text>
+            ) : null}
           </Stack>
           <Stack as="div" direction="row" gap="xxs" wrap role="group" aria-label="Filter attempts">
             {FILTERS.map((f) => (

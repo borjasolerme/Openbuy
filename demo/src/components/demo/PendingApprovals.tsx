@@ -64,7 +64,7 @@ export function PendingApprovals() {
   if (approvals.length === 0) {
     return (
       <Text size="sm" tone="tertiary">
-        Nothing waiting. In “Try it”, buy the €340 headphones signed: with the default guardrails the agent may not
+        Nothing waiting. In “Try it”, buy the €340 headphones signed. With the default guardrails the agent can’t
         spend that alone, so the person is asked here.
       </Text>
     );

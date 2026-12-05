@@ -8,9 +8,8 @@ export function TryIt() {
   return (
     <Stack gap="lg">
       <Text tone="secondary">
-        {MERCHANT} is a small store connected to your account with the SDK, like your own store would be: it applies
-        your guardrails and reports to Activity. Buy from it as an AI agent would. “Buy signed” is a trusted agent
-        signing with Web Bot Auth; “Buy unsigned” sends no signature, like Claude today. The payment is simulated.
+        {MERCHANT} runs the SDK with your guardrails and reports to Activity. “Buy signed” is a trusted agent signing
+        with Web Bot Auth. “Buy unsigned” sends no signature, like Claude today. Payments are simulated.
       </Text>
       <Stack as="ul" gap="sm" xstyle={styles.list}>
         {PRODUCTS.map((product) => (

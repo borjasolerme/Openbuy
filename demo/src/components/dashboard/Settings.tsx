@@ -106,14 +106,14 @@ function StoreCard() {
         }}
         {...stylex.props(styles.form)}
       >
-        <CardTitle title="Store" hint="Read by the SDK with your guardrails: no deploy needed." />
+        <CardTitle title="Store" hint="The SDK reads it with your guardrails, so you don’t need to deploy." />
         <Field
           label="Store name"
           name="storeName"
           value={storeName}
           maxLength={60}
           placeholder={MERCHANT}
-          hint="Shown in the person’s approval request and on receipts. Empty: the name in your code."
+          hint="Shown in the person’s approval request and on receipts. Left empty, the name in your code is used."
           onChange={(event) => setStoreName(event.target.value)}
         />
         <div {...stylex.props(styles.field)}>
@@ -207,7 +207,7 @@ function ConnectionCard({ connection, now }: { connection: ConnectionStatus; now
     <Card>
       <Stack gap="md">
         <Stack direction="row" justify="between" align="start" gap="sm">
-          <CardTitle title="SDK connection" hint="Whether a store using your key is talking to Openbuy." />
+          <CardTitle title="SDK connection" />
           <Badge tone={connected ? 'success' : 'neutral'} dot>
             {connected ? 'Connected' : lastSeen ? 'Not seen recently' : 'Not connected yet'}
           </Badge>

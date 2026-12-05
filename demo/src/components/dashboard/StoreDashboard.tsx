@@ -33,7 +33,7 @@ export function StoreDashboard() {
               {store.name}
             </Heading>
             <Text size="sm" tone="secondary">
-              Agents buying from {store.city}, worldwide · last 24 h
+              {store.city} store, last 24 hours
             </Text>
           </Stack>
           <Stack direction="row" gap="xs" align="center" wrap>
@@ -72,7 +72,7 @@ export function StoreDashboard() {
             </Heading>
             {/* A plain hash link: the tabs follow the URL hash. */}
             <a href="#activity" {...stylex.props(styles.seeAll)}>
-              See all in Activity →
+              See all in Activity
             </a>
           </Stack>
           {attempts === null ? (

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { Badge, Button, Code, Eyebrow, Heading, Stack, Tag, Text } from '@/components/ui';
+import { Badge, Button, Code, Heading, Stack, Tag, Text } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
 import { APPROVAL_LABEL, CHECK_LABEL, outcomeLabel, type ApprovalStatus, type Outcome } from '@/lib/attempts';
 import { isPaid, type PaymentDetail } from '@/lib/payment-details';
@@ -51,7 +51,7 @@ export function PaymentDetails({ payment, onClose }: { payment: PaymentDetail | 
   return (
     <dialog
       ref={ref}
-      aria-labelledby="payment-title"
+      aria-label="Payment details"
       onClose={onClose}
       // A click on the backdrop lands on the dialog itself, not on its content.
       onClick={(event) => event.target === event.currentTarget && ref.current?.close()}
@@ -68,7 +68,6 @@ function Body({ payment, close }: { payment: PaymentDetail; close: () => void })
     <div {...stylex.props(styles.body)}>
       <div {...stylex.props(styles.header)}>
         <Stack gap="xxs">
-          <Eyebrow>Payment</Eyebrow>
           <Heading level={2} size="xl" id="payment-title">
             {p.amount === undefined ? p.productName : formatEur(p.amount)}
           </Heading>
@@ -184,7 +183,7 @@ function Body({ payment, close }: { payment: PaymentDetail; close: () => void })
 
       {p.receiptUrl && isPaid(p) ? (
         <a href={p.receiptUrl} target="_blank" rel="noreferrer" {...stylex.props(styles.receipt)}>
-          Open the signed receipt (JSON) ↗
+          Open the signed receipt (JSON)
         </a>
       ) : null}
 
@@ -237,8 +236,7 @@ function TransactionLog({ payment }: { payment: PaymentDetail }) {
   return (
     <Section title="Logs">
       <Text size="xs" tone="tertiary">
-        Everything logged for this transaction: the SDK&apos;s decision and checks, what it reported, the
-        person&apos;s answer and the signed receipt. Payment tokens are never included.
+        Payment tokens are never included.
       </Text>
       <Stack direction="row" gap="xs" wrap>
         <Button

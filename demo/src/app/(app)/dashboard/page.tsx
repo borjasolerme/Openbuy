@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: 'Dashboard' };
 // a store to try them on, and the SDK.
 export default function DashboardPage() {
   return (
-    <DemoPage eyebrow="Dashboard" title="Your store" size="lg">
+    <DemoPage title="Your store" size="lg">
       <AccountProvider>
         {/* One live attempt log, shared by the Globe and Activity tabs. */}
         <AttemptsProvider>

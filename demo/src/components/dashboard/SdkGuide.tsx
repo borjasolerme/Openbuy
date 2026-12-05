@@ -60,8 +60,7 @@ export function SdkGuide() {
       <Step number={2} title="Connect it to your account">
         <ConnectStore />
         <Text size="sm" tone="secondary">
-          That’s the whole setup. Your guardrails are the ones in the Guardrails tab, and your store’s decisions appear
-          in Activity. If Openbuy can’t be reached, the store keeps applying the last guardrails it received.
+          Your guardrails are the ones in the Guardrails tab, and your store’s decisions appear in Activity. If Openbuy can’t be reached, the store keeps applying the last guardrails it received.
         </Text>
       </Step>
 
@@ -80,12 +79,7 @@ export function SdkGuide() {
 
       <Card variant="solid">
         <Stack gap="xl">
-          <Stack gap="xxs">
-            <Text weight="medium">Protocols</Text>
-            <Text size="sm" tone="secondary">
-              What the SDK follows from each one, what it doesn’t yet, and where the official documentation is.
-            </Text>
-          </Stack>
+          <Text weight="medium">Protocols</Text>
           {PROTOCOLS.map((protocol) => (
             <Stack key={protocol.id} gap="sm" xstyle={styles.protocol}>
               <Stack direction="row" justify="between" align="center" gap="md" wrap>
