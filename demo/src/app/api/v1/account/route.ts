@@ -37,7 +37,7 @@ export async function PUT(request: Request) {
   }
   const storeName = typeof body.storeName === 'string' ? body.storeName.trim() : '';
   const city = typeof body.city === 'string' ? body.city : '';
-  if (storeName.length > MAX_NAME) return errorResponse(400, 'bad_request', `Store name: at most ${MAX_NAME} characters`);
+  if (storeName.length > MAX_NAME) return errorResponse(400, 'bad_request', `The store name can be at most ${MAX_NAME} characters`);
   if (city && !cityByName(city)) return errorResponse(400, 'bad_request', 'Unknown city');
   const saved = setProfile(account.id, { ...(storeName ? { storeName } : {}), ...(city ? { city } : {}) });
   return saved ? Response.json(view(saved)) : unauthorized();

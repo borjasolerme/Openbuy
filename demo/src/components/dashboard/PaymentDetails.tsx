@@ -122,7 +122,7 @@ function Body({ payment, close }: { payment: PaymentDetail; close: () => void })
         <Rows>
           <Row label="Agent">{p.agent}</Row>
           <Row label="Identity">
-            {p.verified ? `Verified${p.protocol ? ` · ${p.protocol}` : ''}` : 'Unsigned: unknown agent'}
+            {p.verified ? `Verified${p.protocol ? ` · ${p.protocol}` : ''}` : 'Unknown agent (no signature)'}
           </Row>
           {p.agentOrigin ? (
             <Row label="Signed by">
@@ -207,7 +207,7 @@ function TransactionLog({ payment }: { payment: PaymentDetail }) {
       // The summary shown in this panel, plus the SDK's own log when there is one.
       const transaction: Partial<PaymentDetail> = { ...payment };
       delete transaction.logUrl; // internal link, not part of the log
-      let body: object = { simulated: true, note: 'Generated demo traffic: there is no SDK log for it.', transaction };
+      let body: object = { simulated: true, note: 'Generated demo traffic. There is no SDK log for it.', transaction };
       if (payment.logUrl) {
         const response = await fetch(payment.logUrl, { cache: 'no-store' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);

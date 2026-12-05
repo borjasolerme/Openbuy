@@ -38,8 +38,8 @@ export function Activity() {
           <Stack gap="xxs">
             <Text weight="medium">Log of every attempt</Text>
             <Text size="xs" tone="tertiary">
-              The same log as the globe, live: every request your stores reported through the SDK. Click one for its
-              details.
+              Every request your stores reported through the SDK, live. The globe shows the same log. Click one for
+              its details.
             </Text>
           </Stack>
           <Stack as="div" direction="row" gap="xxs" wrap role="group" aria-label="Filter attempts">

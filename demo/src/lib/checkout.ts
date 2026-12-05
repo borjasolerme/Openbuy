@@ -118,7 +118,7 @@ export async function handleCheckout(store: DemoStore, request: Request, basePat
   const notReady = store.rail.missingSetup();
   if (notReady) {
     return paymentProblem(503, 'payments_not_configured', notReady, {
-      message: `${store.merchant} cannot take payments right now: its payment provider is not set up. Nothing was charged.`,
+      message: `${store.merchant} cannot take payments right now because its payment provider is not set up. Nothing was charged.`,
       action: 'ask_person',
       next: 'Tell the person this store cannot be paid at the moment. Retrying will not help until the store fixes it.',
       can_retry: false,

@@ -159,7 +159,7 @@ const REVIEW_MODES: { mode: ReviewMode; label: string; what: string }[] = [
   {
     mode: 'decide',
     label: 'Decide',
-    what: 'No sign of abuse: paid without asking. Clear signs: refused. Otherwise the person is asked.',
+    what: 'Paid without asking when there is no sign of abuse, refused when the signs are clear. Otherwise the person is asked.',
   },
 ];
 
@@ -270,7 +270,7 @@ function KeyCard() {
           </Text>
         ) : rotated ? (
           <Text size="sm" tone="success" role="status">
-            New key active. Put it in your store’s OPENBUY_API_KEY: the old one no longer works.
+            New key active. Put it in your store’s OPENBUY_API_KEY. The old one no longer works.
           </Text>
         ) : null}
       </Stack>
@@ -295,7 +295,7 @@ function ConnectionCard({ connection, now }: { connection: ConnectionStatus; now
           <Row label="Last decision">{ago(connection.lastEventAt, now)}</Row>
         </dl>
         <Text size="xs" tone="tertiary">
-          The SDK reads your guardrails every minute and reports each decision. Not connected? Check the SDK tab.
+          The SDK reads your guardrails every minute and reports each decision. If it isn’t connected, check the SDK tab.
         </Text>
       </Stack>
     </Card>

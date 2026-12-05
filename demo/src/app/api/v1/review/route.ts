@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (typeof signals !== 'object' || signals === null) return errorResponse(400, 'bad_request', 'Send { signals }');
 
   const reviewer = reviewModel();
-  if (!reviewer) return errorResponse(503, 'review_not_configured', 'No decision model is set up: add TYPESAFE_API_KEY or OPENROUTER_API_KEY');
+  if (!reviewer) return errorResponse(503, 'review_not_configured', 'No decision model is set up. Add TYPESAFE_API_KEY or OPENROUTER_API_KEY.');
   try {
     return Response.json(await reviewer(signals, { abortSignal: request.signal }));
   } catch (error) {
