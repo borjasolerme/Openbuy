@@ -48,8 +48,10 @@ the store, and a receipt signed by the store, checked on the page.
 **The store sees why every decision was made,** and sets its guardrails without a deploy.
 
 <p align="center">
-  <img src="docs/assets/payment-details.jpg" width="40%" alt="Payment details: verified agent, the reason, and every check that ran" />
-  <img src="docs/assets/guardrails.jpg" width="58%" alt="Guardrails: pay at once up to €300, block above €500, monthly limit €1,000" />
+  <img src="docs/assets/payment-details.jpg" width="50%" alt="Payment details: verified agent, the reason, and every check that ran" />
+</p>
+<p align="center">
+  <img src="docs/assets/guardrails.jpg" width="90%" alt="Guardrails: pay at once up to €300, block above €500, monthly limit €1,000" />
 </p>
 
 **Optional: a decision model for the unclear cases.** Between "pay at once" and "blocked", a
