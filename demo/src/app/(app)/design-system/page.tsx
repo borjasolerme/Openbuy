@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Code,
   Container,
   Eyebrow,
@@ -361,6 +362,14 @@ export default function DesignSystemPage() {
               <Field label="Password" name="demo-password" type="password" defaultValue="short" error="Must be at least 8 characters." />
               <Field label="Workspace" name="demo-workspace" defaultValue="openbuy" disabled />
             </div>
+          </Group>
+          <Group title="Checkbox">
+            <Stack gap="sm" align="start">
+              <Checkbox label="Monthly limit" name="demo-monthly" defaultChecked />
+              <Checkbox label="Daily limit" name="demo-daily" />
+              <Checkbox label="Ask the person for every purchase" name="demo-ask" hint="Every payment waits for their OK." />
+              <Checkbox label="Refuse unsigned agents" name="demo-refuse" defaultChecked disabled />
+            </Stack>
           </Group>
           <Group title="Card variants">
             <div {...stylex.props(styles.cardStage)}>
