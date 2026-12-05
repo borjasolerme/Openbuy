@@ -61,7 +61,7 @@ export interface GlobeOptions {
 const RADIUS = 1;
 const DOT_SAMPLES = 42_000; // Fibonacci samples over the sphere; ~30% land on land
 const MAX_COUNTRIES = 256;
-const CAMERA_DISTANCE = 3.7;
+const CAMERA_DISTANCE = 4.4; // room for arcs and halo around the globe
 const MAX_ARCS = 48;
 
 /* ------------------------------------------------------------------ */
@@ -153,9 +153,10 @@ const atmosphereShader = {
     varying vec3 vNormal;
     varying vec3 vView;
     void main() {
-      // Back faces of a slightly larger sphere: brightest just outside the limb.
-      float glow = pow(clamp(1.0 + dot(vNormal, vView) * 1.6, 0.0, 1.0), 3.0);
-      gl_FragColor = vec4(uRim, glow * 0.55);
+      // Back faces of a larger sphere. -dot(n, v) is ~0.5 where the globe's
+      // edge is and 0 at the halo's outer edge: brightest on the globe, fading out.
+      float glow = pow(smoothstep(0.0, 0.5, -dot(vNormal, vView)), 1.6);
+      gl_FragColor = vec4(uRim, glow * 0.5);
     }`,
 };
 
@@ -353,7 +354,7 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
     const start = latLonToVector3(arc.from.lat, arc.from.lon, RADIUS);
     const end = storePosition.clone().setLength(RADIUS);
     const angle = start.angleTo(end);
-    const lift = RADIUS + 0.06 + angle * 0.28;
+    const lift = RADIUS + 0.04 + Math.min(0.3, angle * 0.16); // long arcs stay in frame
     // Control points along the great circle, raised above the surface.
     const c1 = start.clone().lerp(end, 0.25).setLength(lift);
     const c2 = start.clone().lerp(end, 0.75).setLength(lift);
@@ -542,7 +543,7 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
       const max = Math.max(1, ...Object.values(counts));
       for (const [iso, count] of Object.entries(counts)) {
         const id = isoToId.get(iso);
-        if (id !== undefined && id < MAX_COUNTRIES) baseActivity[id] = 0.25 + 0.4 * (Math.log1p(count) / Math.log1p(max));
+        if (id !== undefined && id < MAX_COUNTRIES) baseActivity[id] = 0.12 + 0.3 * (Math.log1p(count) / Math.log1p(max)); // leaves headroom for pulses
       }
       activityDirty = true;
     },
