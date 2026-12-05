@@ -54,8 +54,8 @@ const lightColors = {
   danger: '#cf2d56',
   dangerSubtle: 'rgba(207, 45, 86, 0.1)',
   focusRing: 'rgba(47, 111, 237, 0.4)',
-  globeOcean: '#c9d8fb',
-  globeRim: '#8fa9ec',
+  globeOcean: '#d5e1f7',
+  globeRim: '#b4c6ec',
   globeDot: '#9b9ea3',
 };
 
@@ -121,8 +121,8 @@ const darkColors = {
   danger: '#fc6b83',
   dangerSubtle: 'rgba(252, 107, 131, 0.12)',
   focusRing: 'rgba(100, 181, 255, 0.5)',
-  globeOcean: '#0f2550',
-  globeRim: '#2c5bc4',
+  globeOcean: '#0e1a33',
+  globeRim: '#1f3566',
   globeDot: '#858585',
 };
 

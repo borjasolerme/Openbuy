@@ -1,7 +1,7 @@
 /**
  * Three.js globe, after https://stripe.com/blog/globe:
  *
- * - A semi-transparent ocean sphere with a fresnel rim and an atmosphere halo.
+ * - A semi-transparent ocean sphere with a subtle fresnel rim and a thin neutral halo.
  * - Land dots on a Fibonacci (sunflower) spiral via setFromSphericalCoords, so
  *   they never bunch up at the poles. Each dot is tagged with a country id read
  *   from a color-encoded PNG (getImageData), which drives grouped animations:
@@ -27,6 +27,8 @@ export interface LatLon {
 export interface GlobeColors {
   ocean: string;
   rim: string;
+  /** Thin neutral halo around the globe. */
+  halo: string;
   dot: string;
   highlight: string;
   store: string;
@@ -142,21 +144,24 @@ const oceanShader = {
     varying vec3 vView;
     void main() {
       float fresnel = pow(1.0 - max(dot(vNormal, vView), 0.0), 2.6);
-      gl_FragColor = vec4(mix(uOcean, uRim, fresnel * 0.55), 0.9 + fresnel * 0.1);
+      gl_FragColor = vec4(mix(uOcean, uRim, fresnel * 0.4), 0.92 + fresnel * 0.08);
+      #include <colorspace_fragment>
     }`,
 };
 
 const atmosphereShader = {
   vertex: oceanShader.vertex,
   fragment: /* glsl */ `
-    uniform vec3 uRim;
+    uniform vec3 uHalo;
     varying vec3 vNormal;
     varying vec3 vView;
     void main() {
-      // Back faces of a larger sphere. -dot(n, v) is ~0.5 where the globe's
-      // edge is and 0 at the halo's outer edge: brightest on the globe, fading out.
-      float glow = pow(smoothstep(0.0, 0.5, -dot(vNormal, vView)), 1.6);
-      gl_FragColor = vec4(uRim, glow * 0.28);
+      // Back faces of a slightly larger sphere (r = 1.06). -dot(n, v) is ~0.33
+      // at the globe's edge and 0 at the halo's outer edge: a thin line that
+      // fades outward.
+      float glow = pow(smoothstep(0.0, 0.33, -dot(vNormal, vView)), 2.0);
+      gl_FragColor = vec4(uHalo, glow * 0.35);
+      #include <colorspace_fragment>
     }`,
 };
 
@@ -176,10 +181,11 @@ const dotShader = {
       vec3 n = normalize(normalMatrix * position);
       float facing = dot(n, normalize(-mv.xyz));
       float activity = texture2D(uActivity, vec2((aCountry + 0.5) / ${MAX_COUNTRIES}.0, 0.5)).r;
-      float twinkle = 0.78 + 0.22 * sin(uTime * (0.7 + aPhase * 1.6) + aPhase * 6.2831) * uMotion;
+      float twinkle = 0.88 + 0.12 * sin(uTime * (0.7 + aPhase * 1.6) + aPhase * 6.2831) * uMotion;
       vActivity = activity;
       // Front dots solid, limb fades, back dots faint through the ocean.
-      vAlpha = mix(0.05, 0.85, smoothstep(-0.15, 0.35, facing)) * twinkle;
+      // Opaque on the front so the ocean never tints the land; faint on the back.
+      vAlpha = mix(0.05, 1.0, smoothstep(-0.1, 0.3, facing)) * twinkle;
       gl_PointSize = uSize * (1.0 + activity * 0.7) * uPixelRatio * (${CAMERA_DISTANCE.toFixed(1)} / -mv.z);
       gl_Position = projectionMatrix * mv;
     }`,
@@ -191,8 +197,10 @@ const dotShader = {
     void main() {
       float d = length(gl_PointCoord - 0.5);
       if (d > 0.5) discard;
-      float edge = 1.0 - smoothstep(0.32, 0.5, d);
-      gl_FragColor = vec4(mix(uDot, uHighlight, clamp(vActivity, 0.0, 1.0)), vAlpha * edge);
+      float edge = 1.0 - smoothstep(0.42, 0.5, d);
+      // Capped so busy countries tint the land instead of turning solid.
+      gl_FragColor = vec4(mix(uDot, uHighlight, clamp(vActivity, 0.0, 1.0) * 0.75), vAlpha * edge);
+      #include <colorspace_fragment>
     }`,
 };
 
@@ -215,6 +223,7 @@ const arcShader = {
       float tail = smoothstep(uStart, uStart + 0.25, vT);
       float head = 0.6 + 0.4 * smoothstep(uEnd - 0.08, uEnd, vT);
       gl_FragColor = vec4(uColor, uOpacity * tail * head);
+      #include <colorspace_fragment>
     }`,
 };
 
@@ -260,6 +269,7 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
 
   // ---- ocean + atmosphere
   const oceanUniforms = { uOcean: { value: new THREE.Color() }, uRim: { value: new THREE.Color() } };
+  const haloUniforms = { uHalo: { value: new THREE.Color() } };
   const ocean = new THREE.Mesh(
     new THREE.SphereGeometry(RADIUS * 0.995, 96, 96),
     new THREE.ShaderMaterial({
@@ -274,9 +284,9 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
   globe.add(ocean);
 
   const atmosphere = new THREE.Mesh(
-    new THREE.SphereGeometry(RADIUS * 1.14, 64, 64),
+    new THREE.SphereGeometry(RADIUS * 1.06, 64, 64),
     new THREE.ShaderMaterial({
-      uniforms: { uRim: oceanUniforms.uRim },
+      uniforms: haloUniforms,
       vertexShader: atmosphereShader.vertex,
       fragmentShader: atmosphereShader.fragment,
       side: THREE.BackSide,
@@ -397,6 +407,7 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
     colors = next;
     oceanUniforms.uOcean.value.set(next.ocean);
     oceanUniforms.uRim.value.set(next.rim);
+    haloUniforms.uHalo.value.set(next.halo);
     dotUniforms.uDot.value.set(next.dot);
     dotUniforms.uHighlight.value.set(next.highlight);
     storeMarker.material.color.set(next.store);
