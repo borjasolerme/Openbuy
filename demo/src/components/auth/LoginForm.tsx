@@ -16,7 +16,6 @@ export function LoginForm() {
   return (
     <AuthCard
       title="Welcome back"
-      subtitle="Log in to your Openbuy account."
       before={<DemoAccount />}
       fields={[
         { label: 'Email', name: 'email', type: 'email', autoComplete: 'email', autoFocus: true },

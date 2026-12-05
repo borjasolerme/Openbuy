@@ -1,6 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 import { PROTOCOLS } from '@openbuy/merchant';
-import { Button, Container, Heading, Kicker, Lead, Stack, Text } from '@/components/ui';
+import { Button, Container, Heading, Lead, Stack, Text } from '@/components/ui';
 import { SiteHeader } from '@/components/showcase/SiteHeader';
 import { CodeBlock } from '@/components/demo/CodeBlock';
 import { DEMO_ACCOUNT } from '@/lib/auth';
@@ -14,11 +14,8 @@ export default function HomePage() {
       <SiteHeader />
       <Container as="main" xstyle={styles.hero}>
         <Stack gap="xl" align="start">
-          <Kicker label="Openbuy">Payments for AI agents</Kicker>
           <Heading level={1} size="display">
-            Let AI agents pay.
-            <br />
-            Within your limits.
+            Let AI agents pay within your limits
           </Heading>
           <Lead highlight="Your agent shops, the store checks it,">
             and your bank asks you before anything big.
@@ -34,7 +31,7 @@ export default function HomePage() {
           </Text>
           <Stack gap="xs" xstyle={styles.install}>
             <Text size="sm" weight="medium">
-              For stores: one SDK, your rules, five agent protocols
+              The SDK for stores
             </Text>
             <CodeBlock label="Install command">{INSTALL_SNIPPET}</CodeBlock>
             <Text size="sm" tone="tertiary">
