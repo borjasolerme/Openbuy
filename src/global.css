@@ -1,0 +1,15 @@
+/* Minimal reset. Component styles live in StyleX (see src/styles and src/lib/ui.js). */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+canvas {
+  display: block;
+}
