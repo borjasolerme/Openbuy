@@ -54,30 +54,38 @@ export function AttemptList({ attempts, limit }: { attempts: Attempt[]; limit?: 
                 aria-label={`Details: ${amountLabel(a)} ${a.productName}, ${badge.label}${a.buyer?.name ? `, for ${a.buyer.name}` : ''}`}
                 {...stylex.props(styles.row)}
               >
-                <Text as="span" size="xs" tone="tertiary" mono xstyle={styles.time}>
+                <Text as="span" size="xs" tone="tertiary" mono xstyle={[styles.time, styles.wideOnly]}>
                   {timeFormat.format(a.at)}
                 </Text>
                 <span {...stylex.props(styles.stack)}>
-                  <Text as="span" size="sm" weight="medium" tone="strong">
+                  <Text as="span" size="sm" weight="medium" tone="strong" xstyle={styles.oneLine}>
                     {a.agent}
                   </Text>
-                  <Text as="span" size="xs" tone="tertiary">
+                  <Text as="span" size="xs" tone="tertiary" xstyle={styles.oneLine}>
                     {a.buyer?.name ? `For ${a.buyer.name} · ` : ''}
                     {a.from.city}
                   </Text>
                 </span>
                 <span {...stylex.props(styles.stack, styles.amount)}>
-                  <Text as="span" size="sm" tone="primary">
+                  <Text as="span" size="sm" tone="primary" xstyle={styles.oneLine}>
                     {amountLabel(a)}
                   </Text>
-                  <Text as="span" size="xs" tone="tertiary">
+                  <Text as="span" size="xs" tone="tertiary" xstyle={[styles.oneLine, styles.product]}>
                     {a.productName}
+                  </Text>
+                  {/* Phones: the time takes the product's place (the product is in the details). */}
+                  <Text as="span" size="xs" tone="tertiary" mono xstyle={[styles.time, styles.phoneOnly]}>
+                    {timeFormat.format(a.at)}
                   </Text>
                 </span>
                 <span {...stylex.props(styles.result)}>
                   <Badge tone={badge.tone}>{badge.label}</Badge>
                   <Text as="span" size="xs" tone="tertiary">
                     {a.reason}
+                  </Text>
+                  {/* Tablets: the time column is hidden, so it goes at the end of the result. */}
+                  <Text as="span" size="xs" tone="tertiary" mono xstyle={[styles.time, styles.tabletOnly]}>
+                    {timeFormat.format(a.at)}
                   </Text>
                 </span>
               </button>
@@ -102,9 +110,15 @@ const styles = stylex.create({
     borderTopColor: colors.border,
   },
   // The whole row is a button that opens the payment's details.
+  // The whole row is a button that opens the payment's details.
+  // Wide (lg+): time · agent · amount · result. Narrower: agent and amount on
+  // one line, then the result with the time.
   row: {
     display: 'grid',
-    gridTemplateColumns: { default: '1fr auto', [media.md]: '72px 1.4fr 1fr 1.6fr' },
+    gridTemplateColumns: {
+      default: 'minmax(0, 1fr) auto',
+      [media.lg]: 'max-content minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.6fr)',
+    },
     alignItems: 'center',
     columnGap: space.md,
     rowGap: space.xs,
@@ -126,7 +140,27 @@ const styles = stylex.create({
     outlineColor: colors.focusRing,
   },
   time: {
-    display: { default: 'none', [media.md]: 'block' },
+    whiteSpace: 'nowrap',
+  },
+  wideOnly: {
+    display: { default: 'none', [media.lg]: 'block' },
+  },
+  tabletOnly: {
+    display: { default: 'none', [media.sm]: 'inline', [media.lg]: 'none' },
+    marginInlineStart: 'auto',
+  },
+  phoneOnly: {
+    display: { default: 'block', [media.sm]: 'none' },
+  },
+  // Long names and products end with "…" instead of wrapping.
+  oneLine: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    maxWidth: '100%',
+  },
+  product: {
+    display: { default: 'none', [media.sm]: 'block' },
   },
   stack: {
     display: 'flex',
@@ -134,13 +168,14 @@ const styles = stylex.create({
     minWidth: 0,
   },
   amount: {
-    alignItems: { default: 'flex-end', [media.md]: 'flex-start' },
+    alignItems: { default: 'flex-end', [media.lg]: 'flex-start' },
   },
   result: {
-    gridColumn: { default: '1 / -1', [media.md]: 'auto' },
+    gridColumn: { default: '1 / -1', [media.lg]: 'auto' },
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.xs,
+    minWidth: 0,
   },
 });
