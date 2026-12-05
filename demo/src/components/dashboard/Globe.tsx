@@ -139,7 +139,8 @@ function syncGlobe(handle: GlobeHandle, list: Attempt[], seenRef: RefObject<Set<
   }
   const fresh = list.filter((a) => !seen.has(stateOf(a)));
   for (const a of fresh) seen.add(stateOf(a));
-  if (fresh.length) handle.addArcs(fresh.reverse().map(toArc), 180);
+  // A live attempt: turn the globe to face it, so its arc is in view as it flies.
+  if (fresh.length) handle.addArcs(fresh.reverse().map(toArc), 180, true);
 }
 
 const fadeIn = stylex.keyframes({

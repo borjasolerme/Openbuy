@@ -44,8 +44,12 @@ export interface GlobeArc {
 
 export interface GlobeHandle {
   setColors(colors: GlobeColors): void;
-  /** Launches arcs; `staggerMs` spaces them out (for replaying history). */
-  addArcs(arcs: GlobeArc[], staggerMs?: number): void;
+  /**
+   * Launches arcs; `staggerMs` spaces them out (for replaying history). With
+   * `focus`, the globe first turns to face the first arc, so a purchase that
+   * just happened is never on the far side.
+   */
+  addArcs(arcs: GlobeArc[], staggerMs?: number, focus?: boolean): void;
   /** Baseline glow per country, from attempt counts (ISO alpha-2 → count). */
   setCountryActivity(counts: Record<string, number>): void;
   dispose(): void;
@@ -425,6 +429,32 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
   renderer.domElement.style.cursor = 'grab';
   const grab = () => (renderer.domElement.style.cursor = 'grabbing');
   const release = () => (renderer.domElement.style.cursor = 'grab');
+  // ---- focus: turn to face a live arc, hold, then go back to spinning
+  const FOCUS_MS = 700;
+  const FOCUS_HOLD_MS = 4000;
+  let focus: { from: THREE.Vector3; to: THREE.Vector3; startedAt: number } | undefined;
+  function focusOn(arc: GlobeArc) {
+    // Face the middle of the arc, a little toward the camera's usual height.
+    const middle = latLonToVector3(arc.from.lat, arc.from.lon, 1).add(storePosition.clone().normalize());
+    if (middle.lengthSq() < 0.01) return; // opposite sides of the globe: no middle to face
+    const to = middle.normalize();
+    // Stay inside the polar range the controls allow.
+    const polar = THREE.MathUtils.clamp(Math.acos(to.y), controls.minPolarAngle, controls.maxPolarAngle);
+    const azimuth = Math.atan2(to.x, to.z);
+    to.setFromSphericalCoords(1, polar, azimuth);
+    controls.autoRotate = false;
+    if (reducedMotion) {
+      camera.position.copy(to.multiplyScalar(camera.position.length()));
+      return;
+    }
+    focus = { from: camera.position.clone().normalize(), to, startedAt: performance.now() };
+  }
+  const cancelFocus = () => {
+    focus = undefined;
+    controls.autoRotate = !reducedMotion;
+  };
+  renderer.domElement.addEventListener('pointerdown', cancelFocus); // the person takes over
+
   renderer.domElement.addEventListener('pointerdown', grab);
   window.addEventListener('pointerup', release);
 
@@ -513,6 +543,18 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
     // Store marker breathes.
     storeMarker.scale.setScalar(reducedMotion ? 1 : 1 + 0.18 * Math.sin(now / 420));
 
+    if (focus) {
+      const age = now - focus.startedAt;
+      const t = Math.min(1, age / FOCUS_MS);
+      const eased = 1 - Math.pow(1 - t, 3);
+      if (t < 1) {
+        const distance = camera.position.length();
+        camera.position.copy(focus.from).lerp(focus.to, eased).normalize().multiplyScalar(distance);
+      } else if (age > FOCUS_MS + FOCUS_HOLD_MS) {
+        cancelFocus();
+      }
+    }
+
     controls.update(dt);
     renderer.render(scene, camera);
   }
@@ -534,7 +576,8 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
 
   return {
     setColors: applyColors,
-    addArcs(list, staggerMs = 0) {
+    addArcs(list, staggerMs = 0, turnToFirst = false) {
+      if (turnToFirst && list[0]) focusOn(list[0]);
       list.forEach((arc, i) => {
         if (!staggerMs || i === 0) return launchArc(arc);
         const timeout = setTimeout(() => {
@@ -559,6 +602,7 @@ export async function createGlobe(container: HTMLElement, options: GlobeOptions)
       intersection.disconnect();
       resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', updateLoop);
+      renderer.domElement.removeEventListener('pointerdown', cancelFocus);
       renderer.domElement.removeEventListener('pointerdown', grab);
       window.removeEventListener('pointerup', release);
       controls.dispose();
