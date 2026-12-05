@@ -7,10 +7,12 @@ import { SiteHeader } from '@/components/showcase/SiteHeader';
 import { GitHubStar } from '@/components/home/GitHubStar';
 import { InstallCommand } from '@/components/home/InstallCommand';
 import { HeroStage } from '@/components/home/HeroStage';
-import { ApprovalPreview, LimitsPreview, ReceiptPreview } from '@/components/home/Previews';
+import { IdentityPreview, LimitsPreview, ReceiptPreview } from '@/components/home/Previews';
 import { GITHUB_URL } from '@/lib/github';
 import { INSTALL_SNIPPET, SDK_REPO_URL } from '@/lib/sdk-snippets';
 import { colors, fontSizes, media, space } from '@/styles/tokens.stylex';
+
+const protocolNames = PROTOCOLS.slice(0, 3).map((protocol) => protocol.name);
 
 export default function HomePage() {
   return (
@@ -35,13 +37,13 @@ export default function HomePage() {
         <Container as="section" xstyle={styles.hero}>
           <Stack gap="lg" align="center">
             <Heading level={1} size="display" xstyle={styles.heroTitle}>
-              Let AI agents pay within your limits
+              Accept payments from AI agents
             </Heading>
-            <Lead highlight="Your agent shops, the store checks it," xstyle={styles.heroLead}>
-              and your bank asks you before anything big.
+            <Lead highlight="Know who is buying, let verified agents pay," xstyle={styles.heroLead}>
+              and keep a signed receipt for every purchase.
             </Lead>
             <Stack direction="row" gap="xs" wrap justify="center">
-              <Button href="/signup">Sign up</Button>
+              <Button href="/signup">Add it to your store</Button>
               <Button href="/login" variant="secondary">
                 Try the demo
               </Button>
@@ -49,29 +51,23 @@ export default function HomePage() {
             <InstallCommand command={INSTALL_SNIPPET} />
           </Stack>
           <div {...stylex.props(styles.heroVisual)}>
-            <HeroStage
-              protocols={PROTOCOLS.map((protocol) => ({
-                name: protocol.name.replace(/ \(.+\)$/, ''),
-                by: protocol.by.split(',')[0],
-                url: protocol.links[0]?.url,
-              }))}
-            />
+            <HeroStage />
           </div>
         </Container>
 
-        <Feature title="Your limits, on every request" visual={<LimitsPreview />}>
-          The SDK runs on your store’s server and checks each agent request against the limits you set in the
-          dashboard. Changes apply within a minute, with no deploy.
+        <Feature title="Know who is buying" visual={<IdentityPreview protocols={protocolNames} />}>
+          The SDK runs on your server and checks each request: a verified agent’s signature, an agent with no
+          signature, or a fake one. Each gets its own rules, and every attempt is in your dashboard.
         </Feature>
 
-        <Feature title="The person says yes or no" visual={<ApprovalPreview />} flip>
-          Above your limit, the person’s bank asks them. If they say No, or don’t answer within 10 minutes, the agent
-          gets 402. Openbuy never sees their phone or their code.
+        <Feature title="Say yes to agent sales" visual={<LimitsPreview />} flip>
+          Verified agents pay at once up to the amount you choose. Bigger purchases wait for the buyer’s OK from their
+          bank, and too many attempts get 429. Change the rules in the dashboard, with no deploy.
         </Feature>
 
-        <Feature title="Proof of every purchase" visual={<ReceiptPreview />}>
-          Each payment gets a signed receipt: the agent, the rules that applied, who gave the OK and the price charged.
-          If a dispute arrives, it’s your evidence.
+        <Feature title="An audit trail for every payment" visual={<ReceiptPreview />}>
+          Each payment gets a signed receipt: the agent, the rules that applied, who approved and the price charged.
+          When a dispute arrives, the evidence is ready.
         </Feature>
 
         <Container as="section" size="md" xstyle={styles.cta}>

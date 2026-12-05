@@ -1,11 +1,11 @@
 import * as stylex from '@stylexjs/stylex';
-import { Text } from '@/components/ui';
-import { colors, fonts, fontSizes, fontWeights, radii, shadows, space } from '@/styles/tokens.stylex';
+import { Badge, Text } from '@/components/ui';
+import { colors, fonts, fontSizes, radii, shadows, space } from '@/styles/tokens.stylex';
 
 /*
- * Small static pictures of the product for the homepage. The values are the
- * demo store's defaults (README): €300 at once, blocked above €500, €1,000 a
- * month.
+ * Small static pictures of the product for the homepage, as a store sees it.
+ * Limits are the demo store's defaults (README): €300 at once, blocked above
+ * €500, €1,000 a month.
  */
 
 const LIMITS = [
@@ -28,20 +28,25 @@ export function LimitsPreview() {
   );
 }
 
-/** The bank's question on the person's phone. */
-export function ApprovalPreview() {
+const VISITORS = [
+  { header: 'Signature-Agent: chatgpt.com', label: 'Verified agent', tone: 'success' },
+  { header: 'No signature', label: 'Unknown agent, the buyer is asked', tone: 'warning' },
+  { header: 'Signature doesn’t verify', label: 'Rejected, 401', tone: 'danger' },
+] as const;
+
+/** How the SDK sorts the requests that reach a store's checkout. */
+export function IdentityPreview({ protocols }: { protocols: string[] }) {
   return (
-    <div {...stylex.props(styles.frame, styles.approval)}>
-      <Text size="xs" tone="tertiary">
-        Your bank
+    <div {...stylex.props(styles.frame, styles.list)}>
+      {VISITORS.map((visitor) => (
+        <div key={visitor.header} {...stylex.props(styles.listRow, styles.visitor)}>
+          <span {...stylex.props(styles.mono, styles.strong)}>{visitor.header}</span>
+          <Badge tone={visitor.tone}>{visitor.label}</Badge>
+        </div>
+      ))}
+      <Text size="xs" tone="tertiary" xstyle={styles.protocols}>
+        Reads {protocols.join(', ')} and more.
       </Text>
-      <Text size="lg" weight="medium" tone="strong">
-        Pay €340 to Demo store?
-      </Text>
-      <div aria-hidden {...stylex.props(styles.answers)}>
-        <span {...stylex.props(styles.answer)}>No</span>
-        <span {...stylex.props(styles.answer, styles.yes)}>Yes</span>
-      </div>
     </div>
   );
 }
@@ -100,40 +105,19 @@ const styles = stylex.create({
     borderTopStyle: 'solid',
     borderTopColor: colors.border,
   },
+  visitor: {
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+  protocols: {
+    paddingBlock: space.sm,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: colors.border,
+  },
   listLabel: {
     fontSize: fontSizes.sm,
     color: colors.text,
-  },
-  approval: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.xs,
-    maxWidth: '360px',
-    padding: space.lg,
-  },
-  answers: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: space.xs,
-    marginTop: space.sm,
-  },
-  answer: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '40px',
-    fontSize: fontSizes.sm,
-    fontWeight: fontWeights.control,
-    color: colors.textStrong,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: colors.borderControl,
-    borderRadius: radii.full,
-  },
-  yes: {
-    color: colors.textInverse,
-    backgroundColor: colors.emphasis,
-    borderColor: colors.emphasis,
   },
   receipt: {
     overflowX: 'auto',

@@ -1,98 +1,151 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Text } from '@/components/ui';
 import { colors, fonts, fontSizes, fontWeights, media, motion, radii, shadows, space, tracking } from '@/styles/tokens.stylex';
-import { LIMIT, PURCHASES, type PurchaseStatus, type RingColors, type RingHandle, type RingState } from './limitRingScene';
-
-export interface ProtocolTile {
-  name: string;
-  by: string;
-  url?: string;
-}
+import type { Anchors, CheckpointColors, CheckpointEvent, CheckpointHandle, Identity } from './checkpointScene';
 
 const eur = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 
-/** The end of the story: shown before the scene loads, and when WebGL isn't available. */
-const FINAL: RingState = { statuses: ['paid', 'approved', 'blocked'], spent: 460 };
-
-const SHORT_NAMES = ['Keyboard', 'Headphones', 'Camera'];
-
-const NOTE: Record<PurchaseStatus, string> = {
-  pending: '',
-  paying: 'checking…',
-  paid: 'paid at once',
-  waiting: 'waiting for your OK',
-  approved: 'paid after your OK',
-  blocked: 'blocked, above €500',
+const IDENTITY: Record<Identity, string> = {
+  verified: 'Verified agent',
+  unknown: 'Unknown agent',
+  bot: 'Bot',
+  fake: 'Fake signature',
 };
 
-/** What the store answers the agent for a purchase in this state (SDK responses). */
-const RESPONSE: Partial<Record<PurchaseStatus, { code: number; tone: 'success' | 'warning' | 'danger' }>> = {
-  paid: { code: 200, tone: 'success' },
-  waiting: { code: 202, tone: 'warning' },
-  approved: { code: 200, tone: 'success' },
-  blocked: { code: 403, tone: 'danger' },
+const FEED_SIZE = 4;
+
+interface Stats {
+  payments: number;
+  revenue: number;
+  blocked: number;
+}
+
+type FeedItem = CheckpointEvent & { key: number };
+
+/** Shown before the scene loads and when WebGL isn't available: one loop of visitors. */
+const STILL: { feed: FeedItem[]; stats: Stats } = {
+  feed: [
+    { key: 4, visit: { identity: 'verified', who: 'chatgpt.com', amount: 89 }, outcome: 'paid' },
+    { key: 3, visit: { identity: 'fake', who: 'Fake chatgpt.com' }, outcome: 'blocked' },
+    { key: 2, visit: { identity: 'unknown', who: 'Unsigned agent', amount: 340 }, outcome: 'approved' },
+    { key: 1, visit: { identity: 'bot', who: 'Scraper' }, outcome: 'blocked' },
+  ],
+  stats: { payments: 3, revenue: 549, blocked: 2 },
 };
+
+function result(event: CheckpointEvent) {
+  if (event.outcome === 'blocked') return { text: event.visit.identity === 'fake' ? 'Blocked · 401' : 'Blocked · 429', tone: 'danger' as const };
+  const amount = eur.format(event.visit.amount ?? 0);
+  return { text: event.outcome === 'approved' ? `Paid ${amount} after OK` : `Paid ${amount}`, tone: 'success' as const };
+}
 
 /**
- * Hero: the agent on the left, the person's monthly limit as a 3D ring in the
- * middle (three.js, client only), and the protocols Openbuy reads on the
- * right, joined by hairlines. The agent's steps follow the ring.
+ * Hero: who reaches the store's checkout (left), the Openbuy checkpoint in 3D
+ * (three.js, client only), and what the store gets out of it (right): agent
+ * payments, signed receipts, blocked bots. Lines join the lanes to the numbers.
  */
-export function HeroStage({ protocols }: { protocols: ProtocolTile[] }) {
+export function HeroStage() {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const probesRef = useRef<HTMLDivElement>(null);
-  const agentRef = useRef<HTMLDivElement>(null);
-  const visualRef = useRef<HTMLDivElement>(null);
-  const tilesRef = useRef<HTMLUListElement>(null);
-  const [state, setState] = useState<RingState>(FINAL);
+  const feedRef = useRef<HTMLDivElement>(null);
+  const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const anchorsRef = useRef<Anchors | null>(null);
+  const keyRef = useRef(0);
+  const [feed, setFeed] = useState<FeedItem[]>(STILL.feed);
+  const [stats, setStats] = useState<Stats>(STILL.stats);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [lines, setLines] = useState<{ width: number; height: number; paths: string[] }>({ width: 0, height: 0, paths: [] });
 
-  // Mount the ring.
   useEffect(() => {
     const container = canvasRef.current;
     const probes = probesRef.current;
-    if (!container || !probes) return;
+    const stage = stageRef.current;
+    if (!container || !probes || !stage) return;
     let disposed = false;
-    let handle: RingHandle | null = null;
+    let handle: CheckpointHandle | null = null;
 
-    const readColors = (): RingColors => {
+    // Lines from the cards to the lanes, in stage coordinates.
+    const drawLines = () => {
+      const feedCard = feedRef.current;
+      const anchors = anchorsRef.current;
+      if (!feedCard || !anchors) return;
+      const s = stage.getBoundingClientRect();
+      const c = container.getBoundingClientRect();
+      const f = feedCard.getBoundingClientRect();
+      // Side by side only on wide screens; the stacked layout draws no lines.
+      if (f.right > c.left + 1) return setLines({ width: 0, height: 0, paths: [] });
+      const at = (p: { x: number; y: number }) => ({ x: c.left - s.left + p.x, y: c.top - s.top + p.y });
+      const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+        const k = (b.x - a.x) * 0.5;
+        return `M${a.x},${a.y} C${a.x + k},${a.y} ${b.x - k},${b.y} ${b.x},${b.y}`;
+      };
+      const paths = [curve({ x: f.right - s.left, y: f.top - s.top + f.height / 2 }, at(anchors.entry))];
+      const receipts = at(anchors.receipts);
+      const blocked = at(anchors.blocked);
+      [receipts, receipts, blocked].forEach((from, i) => {
+        const t = tileRefs.current[i]?.getBoundingClientRect();
+        if (t) paths.push(curve(from, { x: t.left - s.left, y: t.top - s.top + t.height / 2 }));
+      });
+      setLines({ width: s.width, height: s.height, paths });
+    };
+
+    const readColors = (): CheckpointColors => {
       const get = (key: string) => getComputedStyle(probes.querySelector(`[data-probe="${key}"]`)!).color;
       const bg = get('bg').match(/\d+/g)?.map(Number) ?? [255, 255, 255];
       return {
-        track: get('track'),
-        tick: get('tick'),
-        spent: get('spent'),
+        base: get('base'),
+        lane: get('lane'),
+        neutral: get('neutral'),
+        agent: get('agent'),
         waiting: get('waiting'),
         blocked: get('blocked'),
-        agent: get('agent'),
+        receipt: get('receipt'),
         dark: (bg[0] + bg[1] + bg[2]) / 3 < 128,
       };
     };
 
-    import('./limitRingScene')
-      .then(({ createLimitRing }) =>
-        createLimitRing(container, {
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    import('./checkpointScene')
+      .then(({ createCheckpoint }) => {
+        if (disposed) throw new Error('unmounted');
+        if (!reducedMotion) {
+          // Live from here: the feed and the numbers start from zero.
+          setFeed([]);
+          setStats({ payments: 0, revenue: 0, blocked: 0 });
+        }
+        return createCheckpoint(container, {
           colors: readColors(),
-          reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-          onState: setState,
-          hoverArea: stageRef.current,
-        }),
-      )
+          reducedMotion,
+          onEvent: (event) => {
+            if (disposed) return;
+            setFeed((items) => [{ ...event, key: ++keyRef.current }, ...items].slice(0, FEED_SIZE));
+            setStats((s) =>
+              event.outcome === 'blocked'
+                ? { ...s, blocked: s.blocked + 1 }
+                : { ...s, payments: s.payments + 1, revenue: s.revenue + (event.visit.amount ?? 0) },
+            );
+          },
+          onAnchors: (anchors) => {
+            anchorsRef.current = anchors;
+            drawLines();
+          },
+        });
+      })
       .then((created) => {
         if (disposed) return created.dispose();
         handle = created;
         setStatus('ready');
       })
       .catch((error) => {
-        console.warn('3D limit ring unavailable:', error);
         if (disposed) return;
+        console.warn('3D checkpoint unavailable:', error);
         setStatus('error');
-        setState(FINAL);
+        setFeed(STILL.feed);
+        setStats(STILL.stats);
       });
 
     // Theme changes: the toggle edits <html>, the system setting fires a media event.
@@ -101,52 +154,24 @@ export function HeroStage({ protocols }: { protocols: ProtocolTile[] }) {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
     const dark = matchMedia('(prefers-color-scheme: dark)');
     dark.addEventListener('change', refresh);
+    // The cards move with the layout too (the canvas reports its anchors on resize).
+    const resize = new ResizeObserver(drawLines);
+    resize.observe(stage);
 
     return () => {
       disposed = true;
       observer.disconnect();
+      resize.disconnect();
       dark.removeEventListener('change', refresh);
       handle?.dispose();
     };
   }, []);
 
-  // Hairlines: agent → ring → each protocol. Measured from the layout, redrawn on resize.
-  useLayoutEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const measure = () => {
-      const agent = agentRef.current;
-      const visual = visualRef.current;
-      const tiles = tilesRef.current;
-      if (!agent || !visual || !tiles) return;
-      const s = stage.getBoundingClientRect();
-      const a = agent.getBoundingClientRect();
-      const v = visual.getBoundingClientRect();
-      // Side by side only on wide screens; stacked layouts draw no lines.
-      if (a.right > v.left) return setLines({ width: 0, height: 0, paths: [] });
-      const curve = (x1: number, y1: number, x2: number, y2: number) => {
-        const k = (x2 - x1) * 0.5;
-        return `M${x1},${y1} C${x1 + k},${y1} ${x2 - k},${y2} ${x2},${y2}`;
-      };
-      const midY = v.top + v.height / 2 - s.top;
-      const ringLeft = v.left - s.left + v.width * 0.2;
-      const ringRight = v.right - s.left - v.width * 0.2;
-      const paths = [curve(a.right - s.left, a.top + a.height / 2 - s.top, ringLeft, midY)];
-      for (const tile of Array.from(tiles.children)) {
-        const t = tile.getBoundingClientRect();
-        paths.push(curve(ringRight, midY, t.left - s.left, t.top + t.height / 2 - s.top));
-      }
-      setLines({ width: s.width, height: s.height, paths });
-    };
-    measure();
-    const resize = new ResizeObserver(measure);
-    resize.observe(stage);
-    return () => resize.disconnect();
-  }, []);
-
-  // The purchase the agent is on: the last one that has started.
-  const current = state.statuses.reduce((found, s, i) => (s === 'pending' ? found : i), -1);
-  const response = current >= 0 ? RESPONSE[state.statuses[current]] : undefined;
+  const tiles = [
+    { label: 'Paid by agents', value: eur.format(stats.revenue), note: `${stats.payments} ${stats.payments === 1 ? 'payment' : 'payments'}` },
+    { label: 'Signed receipts', value: String(stats.payments), note: 'One per payment, for disputes' },
+    { label: 'Blocked', value: String(stats.blocked), note: 'Bots and fake signatures' },
+  ];
 
   return (
     <div ref={stageRef} {...stylex.props(styles.stage)}>
@@ -158,98 +183,100 @@ export function HeroStage({ protocols }: { protocols: ProtocolTile[] }) {
         </svg>
       ) : null}
 
-      {/* The agent and its steps. */}
-      <div {...stylex.props(styles.left)}>
-        <div ref={agentRef} {...stylex.props(styles.agentCard)}>
-          <span aria-hidden {...stylex.props(styles.agentOrb)} />
-          <span {...stylex.props(styles.agentText)}>
-            <Text as="span" size="md" weight="medium" tone="strong">
-              ChatGPT
-            </Text>
-            <span {...stylex.props(styles.mono)}>signed as chatgpt.com</span>
-          </span>
-        </div>
-        <ol {...stylex.props(styles.steps)}>
-          <Step label="found 3 products" status="paid" note="catalogue open" />
-          {PURCHASES.map((purchase, i) => (
-            <Step
-              key={purchase.name}
-              label={`buy ${SHORT_NAMES[i].toLowerCase()}, ${eur.format(purchase.amount)}`}
-              status={state.statuses[i]}
-            />
-          ))}
+      {/* Who reached the checkout. */}
+      <div ref={feedRef} {...stylex.props(styles.feed)}>
+        <Text size="sm" weight="medium" xstyle={styles.cardTitle}>
+          At your checkout
+        </Text>
+        <ol {...stylex.props(styles.feedList)}>
+          {feed.length === 0 ? (
+            <li {...stylex.props(styles.feedEmpty)}>
+              <Text as="span" size="xs" tone="tertiary">
+                Waiting for the first visitor…
+              </Text>
+            </li>
+          ) : null}
+          {feed.map((item) => {
+            const r = result(item);
+            return (
+              <li key={item.key} {...stylex.props(styles.feedRow)}>
+                <span {...stylex.props(styles.feedWho)}>
+                  <Text as="span" size="sm" tone="strong" xstyle={styles.oneLine}>
+                    {IDENTITY[item.visit.identity]}
+                  </Text>
+                  <span {...stylex.props(styles.mono, styles.oneLine)}>{item.visit.who}</span>
+                </span>
+                <span {...stylex.props(styles.feedResult, tone[r.tone])}>{r.text}</span>
+              </li>
+            );
+          })}
         </ol>
       </div>
 
-      {/* The person's monthly limit. */}
+      {/* The checkpoint. */}
       <div {...stylex.props(styles.center)}>
-        <div ref={visualRef} {...stylex.props(styles.visual)}>
-          <div ref={canvasRef} {...stylex.props(styles.canvas, status === 'ready' && styles.canvasReady, status === 'error' && styles.hidden)} />
-          <div aria-hidden {...stylex.props(styles.total)}>
-            <span {...stylex.props(styles.totalValue)}>{eur.format(state.spent)}</span>
-            <span {...stylex.props(styles.totalLabel)}>of {eur.format(LIMIT)} this month</span>
-          </div>
-        </div>
-        <div aria-hidden {...stylex.props(styles.response)}>
-          <span {...stylex.props(styles.prompt)}>POST</span>
-          <span>/checkout</span>
-          <span {...stylex.props(styles.strong)}>{current >= 0 ? eur.format(PURCHASES[current].amount) : '…'}</span>
-          {response ? <span {...stylex.props(styles.code, tone[response.tone])}>{response.code}</span> : null}
-        </div>
+        <div ref={canvasRef} {...stylex.props(styles.canvas, status === 'ready' && styles.canvasReady, status === 'error' && styles.hidden)} />
       </div>
 
-      {/* What Openbuy reads. */}
-      <ul ref={tilesRef} aria-label="Protocols Openbuy reads" {...stylex.props(styles.tiles)}>
-        {protocols.map((p) => (
-          <li key={p.name}>
-            <a href={p.url} target="_blank" rel="noreferrer" {...stylex.props(styles.tile)}>
-              <span {...stylex.props(styles.tileName)}>{p.name}</span>
-              <span {...stylex.props(styles.tileBy)}>{p.by}</span>
-            </a>
-          </li>
+      {/* What the store gets. */}
+      <div {...stylex.props(styles.tiles)}>
+        {tiles.map((tile, i) => (
+          <div
+            key={tile.label}
+            ref={(element) => {
+              tileRefs.current[i] = element;
+            }}
+            {...stylex.props(styles.tile)}
+          >
+            <span {...stylex.props(styles.tileLabel)}>{tile.label}</span>
+            <span {...stylex.props(styles.tileValue)}>{tile.value}</span>
+            <span {...stylex.props(styles.tileNote)}>{tile.note}</span>
+          </div>
         ))}
-      </ul>
+      </div>
 
       {/* Hidden swatches: the scene reads their computed colors (tokens → WebGL). */}
       <div ref={probesRef} aria-hidden {...stylex.props(styles.probes)}>
-        <span data-probe="track" {...stylex.props(probe.track)} />
-        <span data-probe="tick" {...stylex.props(probe.tick)} />
-        <span data-probe="spent" {...stylex.props(probe.spent)} />
+        <span data-probe="lane" {...stylex.props(probe.lane)} />
+        <span data-probe="neutral" {...stylex.props(probe.neutral)} />
+        <span data-probe="agent" {...stylex.props(probe.agent)} />
         <span data-probe="waiting" {...stylex.props(probe.waiting)} />
         <span data-probe="blocked" {...stylex.props(probe.blocked)} />
-        <span data-probe="agent" {...stylex.props(probe.agent)} />
+        <span data-probe="receipt" {...stylex.props(probe.receipt)} />
+        <span data-probe="base" {...stylex.props(probe.base)} />
         <span data-probe="bg" {...stylex.props(probe.bg)} />
       </div>
     </div>
   );
 }
 
-function Step({ label, status, note = NOTE[status] }: { label: string; status: PurchaseStatus; note?: string }) {
-  const done = status === 'paid' || status === 'approved';
-  return (
-    <li {...stylex.props(styles.step, status === 'pending' && styles.stepPending)}>
-      <span {...stylex.props(styles.stepLabel)}>{label}</span>
-      <span {...stylex.props(styles.stepNote, done && tone.success, status === 'waiting' && tone.warning, status === 'blocked' && tone.danger)}>
-        {done ? `✓ ${note}` : status === 'blocked' ? `✕ ${note}` : note}
-      </span>
-    </li>
-  );
-}
-
 const fadeIn = stylex.keyframes({
-  from: { opacity: 0, transform: 'scale(0.96)' },
+  from: { opacity: 0, transform: 'scale(0.97)' },
   to: { opacity: 1, transform: 'scale(1)' },
 });
 
+const rowIn = stylex.keyframes({
+  from: { opacity: 0, transform: 'translateY(-6px)' },
+  to: { opacity: 1, transform: 'translateY(0)' },
+});
+
 const styles = stylex.create({
+  // Phones: picture, feed, numbers. Tablets: picture across, feed and numbers
+  // side by side. Wide: feed | picture | numbers, joined by lines.
   stage: {
     position: 'relative',
     display: 'grid',
-    gridTemplateColumns: {
-      default: '1fr',
-      [media.lg]: 'minmax(0, 300px) minmax(0, 1fr) minmax(0, 260px)',
+    gridTemplateAreas: {
+      default: '"canvas" "feed" "tiles"',
+      [media.md]: '"canvas canvas" "feed tiles"',
+      [media.lg]: '"feed canvas tiles"',
     },
-    alignItems: 'center',
+    gridTemplateColumns: {
+      default: 'minmax(0, 1fr)',
+      [media.md]: 'minmax(0, 1fr) minmax(0, 1fr)',
+      [media.lg]: 'minmax(0, 250px) minmax(0, 1fr) minmax(0, 200px)',
+    },
+    alignItems: { default: 'start', [media.lg]: 'center' },
     gap: { default: space.md, [media.lg]: space.lg },
     width: '100%',
     textAlign: 'start',
@@ -265,20 +292,10 @@ const styles = stylex.create({
     stroke: colors.borderStrong,
     strokeWidth: 1,
   },
-  left: {
+  feed: {
+    gridArea: 'feed',
     position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.lg,
     width: '100%',
-    maxWidth: { default: '400px', [media.lg]: 'none' },
-    justifySelf: 'center',
-  },
-  agentCard: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: space.sm,
-    padding: space.md,
     backgroundColor: colors.surfaceRaised,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -286,76 +303,72 @@ const styles = stylex.create({
     borderRadius: radii.xl,
     boxShadow: shadows.raised,
   },
-  // The same blue as the agent orb on the ring.
-  agentOrb: {
-    flexShrink: 0,
-    width: '36px',
-    height: '36px',
-    borderRadius: radii.full,
-    backgroundColor: colors.accent,
-    boxShadow: shadows.ring,
+  cardTitle: {
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: colors.border,
   },
-  agentText: {
+  // Room for every row, so the card doesn't change height.
+  feedList: {
     display: 'flex',
     flexDirection: 'column',
-    minWidth: 0,
-  },
-  mono: {
-    fontFamily: fonts.mono,
-    fontSize: fontSizes.xs,
-    color: colors.textSecondary,
-  },
-  steps: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.sm,
-    paddingInline: space.xxs,
+    minHeight: '224px',
     listStyle: 'none',
   },
-  step: {
+  feedEmpty: {
+    paddingBlock: space.sm,
+    paddingInline: space.md,
+  },
+  feedRow: {
     display: 'flex',
     flexDirection: 'column',
     gap: space.xxxs,
-    fontFamily: fonts.mono,
-    fontSize: fontSizes.label,
-    color: colors.textSecondary,
-    transitionProperty: 'opacity',
-    transitionDuration: motion.durationBase,
+    paddingBlock: space.xs,
+    paddingInline: space.md,
+    borderTopWidth: { default: '1px', ':first-child': 0 },
+    borderTopStyle: 'solid',
+    borderTopColor: colors.borderSubtle,
+    animationName: { default: rowIn, [media.reducedMotion]: 'none' },
+    animationDuration: motion.durationBase,
+    animationTimingFunction: motion.easeOut,
   },
-  stepPending: {
-    opacity: 0.4,
-  },
-  stepLabel: {
-    color: colors.text,
-  },
-  // Keeps its line when empty, so steps don't jump.
-  stepNote: {
-    minHeight: '1.5em',
-    fontSize: fontSizes.xs,
-    color: colors.textTertiary,
-  },
-  center: {
-    position: 'relative',
+  feedWho: {
     display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
     gap: space.sm,
     minWidth: 0,
   },
-  visual: {
+  oneLine: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  mono: {
+    flexShrink: 0,
+    maxWidth: '50%',
+    fontFamily: fonts.mono,
+    fontSize: fontSizes.xs,
+    color: colors.textTertiary,
+  },
+  feedResult: {
+    fontFamily: fonts.mono,
+    fontSize: fontSizes.xs,
+  },
+  center: {
+    gridArea: 'canvas',
     position: 'relative',
-    width: '100%',
+    minWidth: 0,
   },
   hidden: {
     display: 'none',
   },
   canvas: {
     width: '100%',
-    height: { default: '240px', [media.sm]: '340px', [media.lg]: '400px' },
+    height: { default: '210px', [media.sm]: '300px', [media.md]: '360px', [media.lg]: '460px' },
     opacity: 0,
-    // The canvas takes focus for the arrow keys.
-    outlineStyle: 'none',
-    cursor: 'grab',
   },
   canvasReady: {
     opacity: 1,
@@ -363,86 +376,41 @@ const styles = stylex.create({
     animationDuration: '900ms',
     animationTimingFunction: motion.easeEmphasized,
   },
-  // The running total sits in the middle of the ring.
-  total: {
-    position: 'absolute',
-    inset: 0,
+  // Phones: three compact numbers in a row. Tablets and up: stacked cards.
+  tiles: {
+    gridArea: 'tiles',
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: { default: 'repeat(3, minmax(0, 1fr))', [media.md]: '1fr' },
+    gap: space.xs,
+    width: '100%',
+  },
+  tile: {
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
     gap: space.xxxs,
-    pointerEvents: 'none',
-  },
-  totalValue: {
-    fontSize: fontSizes.xxxl,
-    fontWeight: fontWeights.display,
-    letterSpacing: tracking.display,
-    fontVariantNumeric: 'tabular-nums',
-    color: colors.textStrong,
-  },
-  totalLabel: {
-    fontSize: fontSizes.xs,
-    color: colors.textTertiary,
-  },
-  response: {
-    display: 'inline-flex',
-    alignItems: 'baseline',
-    gap: space.xs,
-    paddingBlock: space.xs,
-    paddingInline: space.md,
-    fontFamily: fonts.mono,
-    fontSize: fontSizes.label,
-    fontVariantNumeric: 'tabular-nums',
-    color: colors.textSecondary,
+    minWidth: 0,
+    paddingBlock: space.sm,
+    paddingInline: { default: space.sm, [media.sm]: space.md },
     backgroundColor: colors.surfaceRaised,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: colors.border,
     borderRadius: radii.lg,
   },
-  prompt: {
-    color: colors.textTertiary,
+  tileLabel: {
+    fontSize: fontSizes.xs,
+    color: colors.textSecondary,
   },
-  strong: {
+  tileValue: {
+    fontSize: { default: fontSizes.xl, [media.sm]: fontSizes.xxl },
+    fontWeight: fontWeights.display,
+    letterSpacing: tracking.display,
+    fontVariantNumeric: 'tabular-nums',
     color: colors.textStrong,
   },
-  code: {
-    fontWeight: fontWeights.medium,
-  },
-  tiles: {
-    position: 'relative',
-    display: 'grid',
-    gridTemplateColumns: { default: 'repeat(auto-fill, minmax(min(100%, 180px), 1fr))', [media.lg]: '1fr' },
-    gap: space.xs,
-    width: '100%',
-    listStyle: 'none',
-  },
-  tile: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: space.xxxs,
-    paddingBlock: space.sm,
-    paddingInline: space.md,
-    textDecoration: 'none',
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: { default: colors.border, ':hover': colors.borderStrong },
-    borderRadius: radii.lg,
-    outlineStyle: { default: 'none', ':focus-visible': 'solid' },
-    outlineWidth: '2px',
-    outlineOffset: '2px',
-    outlineColor: colors.focusRing,
-    transitionProperty: 'border-color',
-    transitionDuration: motion.durationFast,
-  },
-  tileName: {
-    fontSize: fontSizes.sm,
-    fontWeight: fontWeights.medium,
-    color: colors.textStrong,
-  },
-  tileBy: {
+  tileNote: {
+    display: { default: 'none', [media.sm]: 'block' },
     fontSize: fontSizes.xs,
     color: colors.textTertiary,
   },
@@ -457,16 +425,16 @@ const styles = stylex.create({
 
 const tone = stylex.create({
   success: { color: colors.success },
-  warning: { color: colors.warning },
   danger: { color: colors.danger },
 });
 
 const probe = stylex.create({
-  track: { color: colors.borderStrong },
-  tick: { color: colors.textTertiary },
-  spent: { color: colors.emphasis },
+  lane: { color: colors.borderStrong },
+  neutral: { color: colors.textTertiary },
+  agent: { color: colors.accent },
   waiting: { color: colors.warning },
   blocked: { color: colors.danger },
-  agent: { color: colors.accent },
+  receipt: { color: colors.emphasis },
+  base: { color: colors.surfaceRaised },
   bg: { color: colors.bg },
 });
