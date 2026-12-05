@@ -63,7 +63,9 @@ const styles = stylex.create({
     backgroundColor: {
       default: colors.fill,
       ':hover': colors.fillHover,
+      // Ticked + hover goes grey: a clear preview that clicking unticks it.
       ':checked': colors.emphasis,
+      ':checked:hover': colors.textSecondary,
     },
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -72,6 +74,7 @@ const styles = stylex.create({
       default: colors.textSecondary,
       ':hover': colors.text,
       ':checked': colors.emphasis,
+      ':checked:hover': colors.textSecondary,
     },
     borderRadius: radii.xs,
     boxShadow: { default: 'none', ':focus-visible': shadows.focus },
