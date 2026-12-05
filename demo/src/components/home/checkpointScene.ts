@@ -1,16 +1,15 @@
 /**
- * Three.js picture of what Openbuy does for a store, on a white base like a
- * shop counter. Visitors arrive from the left as identical grey balls (the
+ * Three.js picture of what Openbuy does for a store. Visitors arrive from the left as identical grey balls (the
  * store can't tell who is who). At the Openbuy checkpoint each is identified:
  *
  * - verified agent: turns blue, goes through and pays; a signed receipt drops
  *   onto the stack (the audit trail);
  * - unknown agent (no signature): waits in amber for the buyer's OK, then pays;
  * - bot or fake signature: turns into a red cube, takes the blocked lane and
- *   drops off the edge.
+ *   bounces off the stop at the end of its lane.
  *
- * Real-time soft shadows on the base, a contact shadow under it. Fixed camera
- * fitted to the base, so the page can draw lines to the lane ends
+ * Soft shadows on an invisible floor. Fixed camera
+ * fitted to the lanes, so the page can draw lines to the lane ends
  * (`onAnchors`). Renders only while on screen; reduced motion gets one frame.
  *
  * Framework-free: HeroStage.tsx mounts it and feeds it the theme colors.
@@ -55,7 +54,6 @@ export interface Anchors {
 }
 
 export interface CheckpointColors {
-  base: string;
   lane: string;
   neutral: string;
   agent: string;
@@ -87,11 +85,11 @@ const BASE = { w: 5.6, d: 3.1, h: 0.24, r: 0.42 };
 const SLAB = { w: 0.86, d: 0.58, h: 0.04, gap: 0.075 };
 const MAX_SLABS = 8;
 
-// The floor plan, on top of the base (y = 0).
+// The floor plan (y = 0 is the floor).
 const ENTRY = new THREE.Vector3(-BASE.w / 2, 0, 0.15);
 const NODE = new THREE.Vector3(-0.85, 0, 0.15);
 const STACK = new THREE.Vector3(1.85, 0, -0.62);
-const EXIT = new THREE.Vector3(BASE.w / 2, 0, 1.0);
+const EXIT = new THREE.Vector3(BASE.w / 2 - 0.15, 0, 1.0);
 const entryCurve = new THREE.LineCurve3(ENTRY, NODE);
 const acceptCurve = new THREE.CatmullRomCurve3([NODE, new THREE.Vector3(0.05, 0, -0.38), new THREE.Vector3(1.0, 0, -0.62), STACK]);
 const blockedCurve = new THREE.CatmullRomCurve3([NODE, new THREE.Vector3(0.05, 0, 0.62), new THREE.Vector3(1.4, 0, 0.98), EXIT]);
@@ -173,7 +171,7 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 80);
-  const LOOK = new THREE.Vector3(0, -0.15, 0.1);
+  const LOOK = new THREE.Vector3(0, 0, 0.15);
   const VIEW_DIR = new THREE.Vector3(0, 1.05, 1).normalize();
 
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -197,27 +195,14 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
     return item;
   };
 
-  // The base: a rounded white counter, with a soft contact shadow under it.
-  const baseMaterial = keep(new THREE.MeshPhysicalMaterial({ roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
-  const base = new THREE.Mesh(keep(slabGeometry(BASE.w, BASE.d, BASE.h, BASE.r, 0.06)), baseMaterial);
-  base.receiveShadow = true;
-  scene.add(base);
-  const shadowCanvas = document.createElement('canvas');
-  shadowCanvas.width = shadowCanvas.height = 128;
-  const ctx = shadowCanvas.getContext('2d')!;
-  const gradient = ctx.createRadialGradient(64, 64, 10, 64, 64, 64);
-  gradient.addColorStop(0, 'rgba(0,0,0,0.4)');
-  gradient.addColorStop(0.55, 'rgba(0,0,0,0.12)');
-  gradient.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 128, 128);
-  const contactMaterial = keep(new THREE.MeshBasicMaterial({ map: keep(new THREE.CanvasTexture(shadowCanvas)), transparent: true, depthWrite: false }));
-  const contact = new THREE.Mesh(keep(new THREE.PlaneGeometry(BASE.w * 1.18, BASE.d * 1.3)), contactMaterial);
-  contact.rotation.x = -Math.PI / 2;
-  contact.position.set(0.1, -BASE.h - 0.02, 0.12);
-  scene.add(contact);
+  // No base: an invisible floor that only shows the shadows.
+  const floorMaterial = keep(new THREE.ShadowMaterial({ opacity: 0.12 }));
+  const floor = new THREE.Mesh(keep(new THREE.PlaneGeometry(BASE.w * 1.6, BASE.d * 1.8)), floorMaterial);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
 
-  // Lanes: low rails on the base.
+  // Lanes: low rails.
   const laneMaterial = keep(new THREE.MeshPhysicalMaterial({ roughness: 0.45, clearcoat: 0.4 }));
   for (const curve of [entryCurve, acceptCurve, blockedCurve]) {
     const lane = new THREE.Mesh(keep(new THREE.TubeGeometry(curve, 120, LANE, 12)), laneMaterial);
@@ -226,7 +211,7 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
     scene.add(lane);
   }
 
-  // The checkpoint: a glossy puck, its top ring flashing each verdict, and a pulse on the base.
+  // The checkpoint: a glossy puck, its top ring flashing each verdict, and a pulse on the floor.
   const puckMaterial = keep(new THREE.MeshPhysicalMaterial({ roughness: 0.16, clearcoat: 1, metalness: 0.25 }));
   const puck = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.42, 0.46, 0.16, 72)), puckMaterial);
   puck.position.copy(NODE).setY(0.08);
@@ -256,11 +241,13 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
   scene.add(holdRing);
   let holdGlow = 0;
 
-  // The blocked exit: a red strip on the base's edge.
-  const exitMaterial = keep(new THREE.MeshStandardMaterial({ roughness: 0.4 }));
-  const exitStrip = new THREE.Mesh(keep(new THREE.BoxGeometry(0.03, 0.12, 0.5)), exitMaterial);
-  exitStrip.position.set(BASE.w / 2 + 0.01, -0.07, EXIT.z);
-  scene.add(exitStrip);
+  // The end of the blocked lane: a small red stop.
+  const exitMaterial = keep(new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 0.6 }));
+  const exitStop = new THREE.Mesh(keep(slabGeometry(0.08, 0.42, 0.14, 0.03, 0.012)), exitMaterial);
+  exitStop.position.copy(EXIT).setY(0.14);
+  exitStop.rotation.y = -Math.atan2(blockedCurve.getTangentAt(1).z, blockedCurve.getTangentAt(1).x);
+  exitStop.castShadow = true;
+  scene.add(exitStop);
 
   // Receipts.
   const receiptGeometry = keep(slabGeometry(SLAB.w, SLAB.d, SLAB.h, 0.07, 0.01));
@@ -299,7 +286,6 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
 
   const palette = { neutral: new THREE.Color(), agent: new THREE.Color(), waiting: new THREE.Color(), blocked: new THREE.Color(), receipt: new THREE.Color() };
   function setColors(c: CheckpointColors) {
-    baseMaterial.color.set(c.base);
     laneMaterial.color.set(c.lane);
     puckMaterial.color.set(c.receipt);
     inlayIdle.set(c.lane);
@@ -312,9 +298,9 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
     exitMaterial.color.set(c.blocked);
     receiptMaterial.color.set(c.receipt);
     for (const s of slabs) (s.mesh.material as THREE.MeshPhysicalMaterial).color.set(c.receipt);
-    contactMaterial.opacity = c.dark ? 0.9 : 0.55;
+    floorMaterial.opacity = c.dark ? 0.35 : 0.12;
     renderer.toneMappingExposure = c.dark ? 0.95 : 1.05;
-    baseMaterial.envMapIntensity = c.dark ? 0.45 : 1;
+    laneMaterial.envMapIntensity = c.dark ? 0.5 : 1;
   }
 
   // Simulation.
@@ -390,9 +376,9 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
           }
         }
       } else if (token.phase === 'fall') {
-        // Off the edge of the base.
-        position.copy(EXIT).add(new THREE.Vector3(token.t * 0.9, 0, token.t * 0.1));
-        lift = -3.2 * token.t * token.t;
+        // Bounces off the stop and drops away.
+        position.copy(EXIT).add(new THREE.Vector3(-token.t * 0.5, 0, token.t * 0.45));
+        lift = 0.5 * token.t - 3.6 * token.t * token.t;
         if (token.t >= 0.8) {
           token.phase = 'free';
           token.group.visible = false;
@@ -459,7 +445,7 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
     }
   }
 
-  // Camera fitted to the base, and the anchors the page draws lines to.
+  // Camera fitted to the lanes, and the anchors the page draws lines to.
   const project = (v: THREE.Vector3, width: number, height: number): Point => {
     const p = v.clone().project(camera);
     return { x: ((p.x + 1) / 2) * width, y: ((1 - p.y) / 2) * height };
@@ -471,9 +457,9 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
     camera.aspect = width / height;
     const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
     const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-    // The front edge looks wider than the base (perspective): leave room for it.
-    const fitWidth = (BASE.w * 1.34) / 2 / Math.tan(hHalf);
-    const fitHeight = 2.3 / Math.tan(vHalf);
+    // Fit the lanes, from the entry to the receipt stack (perspective makes the front look wider).
+    const fitWidth = (BASE.w * 1.18) / 2 / Math.tan(hHalf);
+    const fitHeight = 1.9 / Math.tan(vHalf);
     camera.position.copy(LOOK).addScaledVector(VIEW_DIR, Math.max(fitWidth, fitHeight));
     camera.lookAt(LOOK);
     camera.updateProjectionMatrix();
@@ -507,7 +493,7 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
   document.addEventListener('visibilitychange', updateLoop);
 
   setColors(options.colors);
-  // Start mid-flow: a few visitors already on the base and receipts on the stack.
+  // Start mid-flow: a few visitors already on the lanes and receipts on the stack.
   // Reduced motion: that's the one frame shown.
   for (let i = 0; i < (reducedMotion ? 12 : 9) * 30; i++) advance(1 / 30);
   const resizer = new ResizeObserver(resize);

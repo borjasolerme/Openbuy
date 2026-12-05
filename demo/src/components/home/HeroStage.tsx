@@ -97,7 +97,6 @@ export function HeroStage() {
       const get = (key: string) => getComputedStyle(probes.querySelector(`[data-probe="${key}"]`)!).color;
       const bg = get('bg').match(/\d+/g)?.map(Number) ?? [255, 255, 255];
       return {
-        base: get('base'),
         lane: get('lane'),
         neutral: get('neutral'),
         agent: get('agent'),
@@ -243,7 +242,6 @@ export function HeroStage() {
         <span data-probe="waiting" {...stylex.props(probe.waiting)} />
         <span data-probe="blocked" {...stylex.props(probe.blocked)} />
         <span data-probe="receipt" {...stylex.props(probe.receipt)} />
-        <span data-probe="base" {...stylex.props(probe.base)} />
         <span data-probe="bg" {...stylex.props(probe.bg)} />
       </div>
     </div>
@@ -435,6 +433,5 @@ const probe = stylex.create({
   waiting: { color: colors.warning },
   blocked: { color: colors.danger },
   receipt: { color: colors.emphasis },
-  base: { color: colors.surfaceRaised },
   bg: { color: colors.bg },
 });
