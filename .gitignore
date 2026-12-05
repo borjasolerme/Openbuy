@@ -1,10 +1,13 @@
 node_modules
+.next
+out
 dist
+next-env.d.ts
+*.tsbuildinfo
 .DS_Store
 *.log
 .env*
 !.env.example
-*.tsbuildinfo
 # Local demo data and keys (JSON store, agent and receipt signing keys)
 .data/
 .keys/

@@ -1,18 +1,27 @@
-import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import { defineConfig, globalIgnores } from 'eslint/config';
+import nextVitals from 'eslint-config-next/core-web-vitals';
+import nextTs from 'eslint-config-next/typescript';
+import stylex from '@stylexjs/eslint-plugin';
 
-const eslintConfig = defineConfig([
+export default defineConfig([
   ...nextVitals,
   ...nextTs,
-  // Override default ignores of eslint-config-next.
-  globalIgnores([
-    // Default ignores of eslint-config-next:
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-  ]),
+  {
+    files: ['**/*.{ts,tsx}'],
+    plugins: { '@stylexjs': stylex },
+    rules: {
+      // Rejects unknown properties and invalid values in stylex.create.
+      '@stylexjs/valid-styles': 'error',
+      // Bans multi-value shorthands, including `border`, `borderTop`, …:
+      // always write borderWidth / borderStyle / borderColor separately.
+      '@stylexjs/valid-shorthands': 'error',
+      // Flags styles defined in stylex.create but never used.
+      '@stylexjs/no-unused': 'error',
+    },
+  },
+  {
+    files: ['*.config.js'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'agent/**']),
 ]);
-
-export default eslintConfig;

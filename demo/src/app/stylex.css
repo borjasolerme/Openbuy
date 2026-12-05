@@ -1,0 +1,39 @@
+/*
+ * The only stylesheet in the app. Everything else is StyleX.
+ *
+ * The reset sits in a lower cascade layer, so StyleX rules always win.
+ * `@stylex;` is replaced by @stylexjs/postcss-plugin with the compiled CSS.
+ */
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  img,
+  svg,
+  video,
+  canvas {
+    display: block;
+    max-width: 100%;
+  }
+
+  input,
+  button,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+}
+
+@stylex;
