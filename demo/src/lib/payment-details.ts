@@ -24,6 +24,9 @@ export function outcomeOf(event: Pick<DecisionEvent, 'outcome' | 'status'>): Out
 export const receiptUrlFor = (accountId: string, attemptId: string) =>
   `/api/demo-store/${encodeURIComponent(accountId)}/receipts/${encodeURIComponent(attemptId)}`;
 
+export const logUrlFor = (accountId: string, attemptId: string) =>
+  `/api/demo-store/${encodeURIComponent(accountId)}/transactions/${encodeURIComponent(attemptId)}`;
+
 /** An SDK decision (and the person's answer, if any) as a payment. Shared by the globe and the Activity log. */
 export function paymentFromDecision(event: DecisionEvent, accountId: string, approval?: ApprovalStatus): PaymentDetail {
   const outcome = outcomeOf(event);
@@ -51,6 +54,7 @@ export function paymentFromDecision(event: DecisionEvent, accountId: string, app
     ...(outcome === 'needs_approval' ? { approval: approval ?? 'pending' } : {}),
     // The receipt exists once paid (at once, or after the person's Yes).
     ...(event.stage === 'checkout' ? { receiptUrl: receiptUrlFor(accountId, event.attemptId) } : {}),
+    logUrl: logUrlFor(accountId, event.attemptId),
   };
 }
 

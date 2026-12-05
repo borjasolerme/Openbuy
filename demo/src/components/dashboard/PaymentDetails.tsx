@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Badge, Button, Code, Eyebrow, Heading, Stack, Tag, Text } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
 import { APPROVAL_LABEL, CHECK_LABEL, OUTCOME_LABEL, type ApprovalStatus, type Outcome } from '@/lib/attempts';
 import { isPaid, type PaymentDetail } from '@/lib/payment-details';
 import { formatEur } from '@/lib/products';
-import { colors, fontSizes, fontWeights, media, radii, shadows, space } from '@/styles/tokens.stylex';
+import { colors, fonts, fontSizes, fontWeights, media, radii, shadows, space } from '@/styles/tokens.stylex';
 
 const OUTCOME_TONE: Record<Outcome, BadgeTone> = {
   paid: 'success',
@@ -187,7 +187,87 @@ function Body({ payment, close }: { payment: PaymentDetail; close: () => void })
           Open the signed receipt (JSON) ↗
         </a>
       ) : null}
+
+      {/* Keyed by state: a new answer or receipt means a fresh log. */}
+      <TransactionLog key={`${p.attemptId ?? p.at}-${p.approval ?? ''}-${p.outcome}`} payment={p} />
     </div>
+  );
+}
+
+type LogState = { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; json: string };
+
+/** View or download everything logged for this transaction, as JSON. */
+function TransactionLog({ payment }: { payment: PaymentDetail }) {
+  const [log, setLog] = useState<LogState>({ status: 'idle' });
+  const [open, setOpen] = useState(false);
+
+  async function load(): Promise<string | null> {
+    if (log.status === 'ready') return log.json;
+    setLog({ status: 'loading' });
+    try {
+      // The summary shown in this panel, plus the SDK's own log when there is one.
+      const transaction: Partial<PaymentDetail> = { ...payment };
+      delete transaction.logUrl; // internal link, not part of the log
+      let body: object = { simulated: true, note: 'Generated demo traffic: there is no SDK log for it.', transaction };
+      if (payment.logUrl) {
+        const response = await fetch(payment.logUrl, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        body = { transaction, ...((await response.json()) as object) };
+      }
+      const json = JSON.stringify(body, null, 2);
+      setLog({ status: 'ready', json });
+      return json;
+    } catch {
+      setLog({ status: 'error' });
+      return null;
+    }
+  }
+
+  async function download() {
+    const json = await load();
+    if (!json) return;
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `openbuy-transaction-${payment.attemptId ?? `simulated-${payment.at}`}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <Section title="Logs">
+      <Text size="xs" tone="tertiary">
+        Everything logged for this transaction: the SDK&apos;s decision and checks, what it reported, the
+        person&apos;s answer and the signed receipt. Payment tokens are never included.
+      </Text>
+      <Stack direction="row" gap="xs" wrap>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((value) => !value);
+            if (!open) void load();
+          }}
+        >
+          {open ? 'Hide JSON' : 'View JSON'}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => void download()} disabled={log.status === 'loading'}>
+          Download JSON
+        </Button>
+      </Stack>
+      {open ? (
+        log.status === 'ready' ? (
+          <pre tabIndex={0} aria-label="Transaction log (JSON)" {...stylex.props(styles.json)}>
+            {log.json}
+          </pre>
+        ) : (
+          <Text size="xs" tone={log.status === 'error' ? 'danger' : 'tertiary'}>
+            {log.status === 'error' ? 'Could not load the log.' : 'Loading…'}
+          </Text>
+        )
+      ) : null}
+    </Section>
   );
 }
 
@@ -326,6 +406,25 @@ const styles = stylex.create({
     overflow: 'hidden',
     clipPath: 'inset(50%)',
     whiteSpace: 'nowrap',
+  },
+  json: {
+    maxHeight: '320px',
+    overflow: 'auto',
+    margin: 0,
+    padding: space.sm,
+    fontFamily: fonts.mono,
+    fontSize: fontSizes.xs,
+    lineHeight: 1.55,
+    color: colors.text,
+    whiteSpace: 'pre',
+    backgroundColor: colors.fill,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    outlineStyle: { default: 'none', ':focus-visible': 'solid' },
+    outlineWidth: '2px',
+    outlineColor: colors.focusRing,
   },
   receipt: {
     alignSelf: 'flex-start',

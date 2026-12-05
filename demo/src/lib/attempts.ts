@@ -62,6 +62,8 @@ export interface Attempt {
   approval?: ApprovalStatus;
   /** Signed receipt (JSON), once paid. */
   receiptUrl?: string;
+  /** Everything logged for this transaction (JSON). Absent for simulated attempts. */
+  logUrl?: string;
   /** True for the demo store's generated traffic. */
   simulated?: boolean;
 }

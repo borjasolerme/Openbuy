@@ -445,6 +445,12 @@ Click any payment, in the globe's log or in Activity, to open its details:
 - **Request:** time, where it came from, the attempt id.
 - **The person's answer** for "needs OK" payments, live, and the **signed
   receipt** once paid.
+- **Logs:** View or Download JSON with everything logged for that transaction:
+  the SDK's full decision (identity, intent, limits, mandates, checks), the
+  events it reported, the approval record and the signed receipt with its
+  public key. Payment tokens are redacted. It comes from
+  `GET /api/demo-store/[accountId]/transactions/[attemptId]`; simulated
+  payments export their generated record, marked as simulated.
 
 The buyer comes from the SDK: `evaluate({ buyer })` for a store's signed-in
 customer, else the `buyer` an agent sends (ACP's shape or `{ name, email }`).
