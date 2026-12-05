@@ -6,6 +6,7 @@ import { createTestAgent } from '../src/testing.ts';
 function fakePlatform(apiKey: string) {
   const events: AccountEvent[] = [];
   let policy: unknown = { verified: { autoApproveMax: money(400) } };
+  let store: { name: string } | undefined;
   let up = true;
   let policyReads = 0;
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -14,7 +15,7 @@ function fakePlatform(apiKey: string) {
     if (new Headers(init?.headers).get('authorization') !== `Bearer ${apiKey}`) return new Response(null, { status: 401 });
     if (url === 'https://platform.test/api/v1/policy') {
       policyReads++;
-      return Response.json(policy);
+      return Response.json(store ? { ...(policy as object), store } : policy);
     }
     if (url === 'https://platform.test/api/v1/events' && init?.method === 'POST') {
       events.push(JSON.parse(String(init.body)));
@@ -26,6 +27,7 @@ function fakePlatform(apiKey: string) {
     fetch,
     events,
     setPolicy: (next: unknown) => (policy = next),
+    setStore: (next: { name: string } | undefined) => (store = next),
     setUp: (value: boolean) => (up = value),
     reads: () => policyReads,
   };
@@ -108,6 +110,18 @@ describe('connecting to an Openbuy account', () => {
       location: { country: 'US', city: 'San Francisco', lat: 37.77, lon: -122.42 },
       agentStatus: 'unknown',
     });
+  });
+
+  it('uses the store name set in the account, and the one in code until then', async () => {
+    const { openbuy, platform, advance } = await setup();
+    expect(openbuy.merchantName()).toBe('Demo store'); // nothing read yet
+    platform.setStore({ name: 'Ada’s Shop' });
+    await openbuy.evaluate(checkout(), { amount: money(5) }); // first policy read
+    expect(openbuy.merchantName()).toBe('Ada’s Shop');
+    platform.setStore(undefined);
+    advance(60_000);
+    await openbuy.evaluate(checkout(), { amount: money(5) }); // next refresh: no name set
+    expect(openbuy.merchantName()).toBe('Demo store');
   });
 
   it('reports who the purchase is for and the checks that decided it', async () => {

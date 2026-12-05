@@ -175,6 +175,11 @@ export interface Openbuy {
   disputeEvidence(receipt: SignedReceipt): DisputeEvidence;
   /** The log of every attempt, most recent first. */
   listDecisions(limit?: number): Promise<Decision[]>;
+  /**
+   * The store's name: the one set in your Openbuy account (Settings), else
+   * `merchant`. Used in receipts; show it wherever you ask the person.
+   */
+  merchantName(): string;
 }
 
 /** Stage from the request path (check 3). */
@@ -554,9 +559,10 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
       await store.addSpend(key, dayOf(at), amount);
     },
     issueReceipt: (decision, details) =>
-      issueReceipt(options.merchant, decision, details, signingKey('issueReceipt'), now),
+      issueReceipt(account?.storeName() ?? options.merchant, decision, details, signingKey('issueReceipt'), now),
     receiptPublicKey: () => publicJwkOf(signingKey('receiptPublicKey')),
     disputeEvidence: (receipt) => buildDisputeEvidence(receipt, signingKey('disputeEvidence')),
     listDecisions: (limit) => store.listDecisions(limit),
+    merchantName: () => account?.storeName() ?? options.merchant,
   };
 }

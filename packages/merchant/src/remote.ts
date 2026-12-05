@@ -88,6 +88,8 @@ export function toDecisionEvent(decision: Decision): DecisionEvent {
 export interface Account {
   /** The account's guardrails, refreshed when older than `refreshMs`. Undefined until the first successful read. */
   policy(): Promise<Policy | undefined>;
+  /** The store name set in the account (from the last policy read), if any. */
+  storeName(): string | undefined;
   /** Send an event to the dashboard. Fire and forget. */
   report(event: AccountEvent): void;
 }
@@ -101,6 +103,7 @@ export function connectAccount(
   const timeoutMs = options.timeoutMs ?? 2_000;
   const headers = { authorization: `Bearer ${options.apiKey}`, 'content-type': 'application/json' };
   let policy: Policy | undefined;
+  let storeName: string | undefined;
   let fetchedAt = -Infinity;
   let inFlight: Promise<void> | undefined;
 
@@ -110,7 +113,13 @@ export function connectAccount(
         headers,
         signal: AbortSignal.timeout(timeoutMs),
       });
-      if (response.ok) policy = definePolicy((await response.json()) as PolicyInput);
+      if (response.ok) {
+        // The account's store profile rides along with the guardrails.
+        const { store, ...input } = (await response.json()) as PolicyInput & { store?: { name?: unknown } };
+        policy = definePolicy(input);
+        const name = typeof store?.name === 'string' ? store.name.trim() : '';
+        storeName = name || undefined;
+      }
     } catch {
       // Unreachable, slow, or an unusable policy: keep the last one.
     } finally {
@@ -126,6 +135,7 @@ export function connectAccount(
       }
       return policy;
     },
+    storeName: () => storeName,
     report(event) {
       void deps
         .fetch(`${endpoint}/api/v1/events`, {

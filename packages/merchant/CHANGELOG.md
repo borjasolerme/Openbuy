@@ -20,6 +20,8 @@ Nothing has been published to npm yet. This is what the first release will conta
 - `account` option: read the guardrails from an Openbuy account (cached,
   refreshed every minute, falling back to `policy` when Openbuy is unreachable)
   and report each decision and approval to its dashboard.
+- `merchantName()`: the store name set in the Openbuy account (sent with the
+  guardrails as `store.name`), else `merchant`. Receipts use it.
 - Buyer: `decision.buyer` from `evaluate`'s `buyer` option (your signed-in
   customer), else from the `buyer` the agent sends (ACP's `first_name`,
   `last_name`, `email`, or a plain `{ name, email }`); `readBuyer()` exported.
