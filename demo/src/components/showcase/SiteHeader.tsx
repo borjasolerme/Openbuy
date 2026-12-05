@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import * as stylex from '@stylexjs/stylex';
-import { Button } from '@/components/ui';
+import { Button, LogoMark } from '@/components/ui';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
-import { blurs, colors, fontSizes, fontWeights, media, radii, space, tracking } from '@/styles/tokens.stylex';
+import { blurs, colors, fontSizes, fontWeights, media, space, tracking } from '@/styles/tokens.stylex';
 
 export type NavItem = { href: string; label: string };
 
@@ -12,7 +12,7 @@ export function SiteHeader({ nav = [], actions }: { nav?: NavItem[]; actions?: R
   return (
     <header {...stylex.props(styles.header)}>
       <Link href="/" {...stylex.props(styles.brand)}>
-        <span aria-hidden {...stylex.props(styles.mark)} />
+        <LogoMark size={18} />
         Openbuy
       </Link>
       <nav aria-label="Main" {...stylex.props(styles.nav)}>
@@ -63,12 +63,6 @@ const styles = stylex.create({
     letterSpacing: tracking.tight,
     color: colors.textStrong,
     textDecoration: 'none',
-  },
-  mark: {
-    width: '16px',
-    height: '16px',
-    borderRadius: radii.full,
-    backgroundColor: colors.textStrong,
   },
   nav: {
     display: { default: 'none', [media.lg]: 'flex' },
