@@ -14,9 +14,11 @@ type AuthCardProps = {
   /** Receives the form values. Throw an Error to show its message. */
   onSubmit: (values: Record<string, string>) => Promise<void>;
   footer: ReactNode;
+  /** Shown between the title and the form (e.g. the demo account). */
+  before?: ReactNode;
 };
 
-export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, footer }: AuthCardProps) {
+export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, footer, before }: AuthCardProps) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -45,6 +47,8 @@ export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, foote
           {subtitle}
         </Text>
       </header>
+
+      {before}
 
       <form noValidate onSubmit={handleSubmit} {...stylex.props(styles.form)}>
         {fields.map((field) => (

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -21,7 +22,6 @@ import {
 import type { CardVariant, HeadingSize, MeshPalette, OrbSize } from '@/components/ui';
 import { AppWindowDemo } from '@/components/showcase/AppWindowDemo';
 import { Group, Section } from '@/components/showcase/Section';
-import { SiteHeader } from '@/components/showcase/SiteHeader';
 import { GlowTile, GradientTile, MeshTile, Specimen, Swatch, TileGrid } from '@/components/showcase/Tiles';
 import { colors, gradients, hues, media, radii, space } from '@/styles/tokens.stylex';
 
@@ -64,10 +64,12 @@ const WATCHLIST = [
   { name: 'Espresso grinder', tag: 'Watching 4 stores', done: false },
 ];
 
+// Internal reference: behind login and not indexed.
+export const metadata: Metadata = { title: 'Design system', robots: { index: false, follow: false } };
+
 export default function DesignSystemPage() {
   return (
     <>
-      <SiteHeader />
       <main>
         {/* Hero: Grok layout on a flat canvas (kicker, left headline, lead on the right) */}
         <section {...stylex.props(styles.hero)}>
@@ -76,16 +78,16 @@ export default function DesignSystemPage() {
             <div {...stylex.props(styles.heroGrid)}>
               <div {...stylex.props(styles.heroMain)}>
                 <Heading level={1} size="display" xstyle={styles.heroTitle}>
-                  Dark by default. <GradientText>Lit by color.</GradientText>
+                  Light and dark. <GradientText>Lit by color.</GradientText>
                 </Heading>
                 <Stack direction="row" gap="xs" wrap>
-                  <Button href="/signup">Create account</Button>
-                  <Button href="#components" variant="secondary">
-                    Browse components
+                  <Button href="#components">Browse components</Button>
+                  <Button href="#color" variant="secondary">
+                    Tokens
                   </Button>
                 </Stack>
               </div>
-              <Lead highlight="Grok's dark interface, measured to the pixel," xstyle={styles.heroLead}>
+              <Lead highlight="Grok Bot's interface, light and dark, measured to the pixel," xstyle={styles.heroLead}>
                 lit by grainy ElevenLabs mesh gradients. Every value is a StyleX token.
               </Lead>
             </div>

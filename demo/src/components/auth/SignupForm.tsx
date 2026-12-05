@@ -33,7 +33,7 @@ export function SignupForm() {
       onSubmit={async ({ name, email, password, confirm }) => {
         if (password !== confirm) throw new AuthError('Passwords do not match.');
         await signUp({ name, email, password });
-        router.push('/account');
+        router.push('/dashboard');
       }}
       footer={
         <>

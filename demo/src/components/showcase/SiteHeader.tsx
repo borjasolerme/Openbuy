@@ -1,19 +1,14 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import * as stylex from '@stylexjs/stylex';
 import { Button } from '@/components/ui';
-import { blurs, colors, fontSizes, fontWeights, gradients, media, radii, space, tracking } from '@/styles/tokens.stylex';
+import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { blurs, colors, fontSizes, fontWeights, media, radii, space, tracking } from '@/styles/tokens.stylex';
 
 export type NavItem = { href: string; label: string };
 
-const SHOWCASE_NAV: NavItem[] = [
-  { href: '/design-system#color', label: 'Color' },
-  { href: '/design-system#light', label: 'Mesh' },
-  { href: '/design-system#type', label: 'Type' },
-  { href: '/design-system#components', label: 'Components' },
-];
-
 /** Grok header: 56px + hairline, translucent canvas over a 12px blur, centered nav. */
-export function SiteHeader({ nav = SHOWCASE_NAV }: { nav?: NavItem[] }) {
+export function SiteHeader({ nav = [], actions }: { nav?: NavItem[]; actions?: ReactNode }) {
   return (
     <header {...stylex.props(styles.header)}>
       <Link href="/" {...stylex.props(styles.brand)}>
@@ -28,12 +23,17 @@ export function SiteHeader({ nav = SHOWCASE_NAV }: { nav?: NavItem[] }) {
         ))}
       </nav>
       <div {...stylex.props(styles.actions)}>
-        <Button href="/login" variant="ghost" size="sm">
-          Log in
-        </Button>
-        <Button href="/signup" variant="secondary">
-          Sign up
-        </Button>
+        <ThemeToggle />
+        {actions ?? (
+          <>
+            <Button href="/login" variant="ghost" size="sm">
+              Log in
+            </Button>
+            <Button href="/signup" variant="secondary">
+              Sign up
+            </Button>
+          </>
+        )}
       </div>
     </header>
   );
@@ -52,9 +52,6 @@ const styles = stylex.create({
     paddingInline: { default: space.md, [media.sm]: space.lg },
     backgroundColor: colors.chrome,
     backdropFilter: blurs.chrome,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: colors.borderSubtle,
   },
   brand: {
     display: 'inline-flex',
@@ -71,7 +68,7 @@ const styles = stylex.create({
     width: '16px',
     height: '16px',
     borderRadius: radii.full,
-    backgroundImage: gradients.meshEmber,
+    backgroundColor: colors.textStrong,
   },
   nav: {
     display: { default: 'none', [media.lg]: 'flex' },

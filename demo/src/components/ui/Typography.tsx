@@ -256,7 +256,7 @@ const accentStyles = stylex.create({
     textWrap: 'pretty',
   },
   leadHighlight: {
-    fontWeight: fontWeights.medium,
+    fontWeight: fontWeights.regular,
     color: colors.textStrong,
   },
   leadRest: {

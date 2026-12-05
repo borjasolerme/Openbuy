@@ -3,9 +3,15 @@ import * as stylex from '@stylexjs/stylex';
 /**
  * Openbuy design tokens.
  *
- * Base: Grok's dark UI, measured on grok.com/product/bot: warm near-black
- * canvas (#131211), borderless #181716 cards with 28px radii, solid #2b2927
- * hairlines, white 36px pill buttons, 525-weight tight headlines.
+ * Base: Grok Bot (grok.com/product/bot), light and dark. Light, measured from
+ * its computed styles: #f8f8f6 canvas, #f1f1ef 28px feature panels with
+ * #fdfdfc nested cards, #e9e9e7 hairlines, #0a0a0a 36px pill buttons, #7d8187
+ * muted text, 525-weight tight headlines. Dark: warm near-black canvas
+ * (#131211), #181716 cards, #2b2927 hairlines, white pill buttons.
+ *
+ * Colors, the theme-dependent gradients and shadows follow the system setting
+ * through `prefers-color-scheme`; themes.ts adds explicit light/dark themes for
+ * the toggle.
  *
  * Color: ElevenLabs' visual signature, i.e. painterly mesh gradients with
  * film grain (their voice "orbs" and gradient panels). The palettes below were
@@ -70,72 +76,76 @@ const PEARL = {
   stone: '#b5afae',
 } as const;
 
-// Grok card surface, also used under gradient borders (see gradients.glowBorder).
-const SURFACE_HEX = '#181716';
+/** Dark values apply when the system prefers dark (themes.ts adds a manual toggle). */
+const DARK = '@media (prefers-color-scheme: dark)';
+
+// Card surfaces, also used under gradient borders (see gradients.glowBorder).
+const SURFACE_LIGHT = '#f1f1ef';
+const SURFACE_DARK = '#181716';
 
 /* ---------------------------------------------------------------- *
  * Color
  * ---------------------------------------------------------------- */
 
 export const colors = stylex.defineVars({
-  // Canvas and surfaces (measured on grok.com/product/bot)
-  bg: '#131211',
-  bgSubtle: '#161514',
-  surface: SURFACE_HEX, // feature cards
-  surfaceRaised: '#201f1d', // panels nested inside cards
-  surfaceGlass: 'rgba(28, 28, 26, 0.62)', // app-window shell
-  chrome: 'rgba(19, 18, 17, 0.92)', // sticky header, over a 12px blur
-  windowFrame: '#201f1d', // app window: solid frame
-  windowSidebar: '#1b1b19', // app window: sidebar pane
-  windowMain: '#252524', // app window: main pane
-  windowRed: '#ff5f57', // app-window traffic lights
-  windowYellow: '#ffbd2e',
-  windowGreen: '#28c840',
+  // Canvas and surfaces (grok.com/product/bot)
+  bg: { default: '#f8f8f6', [DARK]: '#131211' },
+  bgSubtle: { default: '#f2f2f0', [DARK]: '#161514' },
+  surface: { default: '#f1f1ef', [DARK]: '#181716' },  // feature cards
+  surfaceRaised: { default: '#fdfdfc', [DARK]: '#201f1d' },  // panels nested inside cards
+  surfaceGlass: { default: 'rgba(252, 252, 252, 0.65)', [DARK]: 'rgba(28, 28, 26, 0.62)' },  // app-window shell
+  chrome: { default: 'rgba(248, 248, 246, 0.92)', [DARK]: 'rgba(19, 18, 17, 0.92)' },  // sticky header, over a 12px blur
+  windowFrame: { default: '#fdfdfc', [DARK]: '#201f1d' },  // app window: solid frame
+  windowSidebar: { default: '#f9f9f8', [DARK]: '#1b1b19' },  // app window: sidebar pane
+  windowMain: { default: '#fcfcfc', [DARK]: '#252524' },  // app window: main pane
+  windowRed: { default: '#ff5f57', [DARK]: '#ff5f57' },  // app-window traffic lights
+  windowYellow: { default: '#ffbd2e', [DARK]: '#ffbd2e' },
+  windowGreen: { default: '#28c840', [DARK]: '#28c840' },
 
   // Translucent fills, layered over any surface
-  fill: '#ffffff0f',
-  fillHover: '#ffffff1f',
-  fillActive: '#ffffff2e',
+  fill: { default: 'rgba(16, 16, 0, 0.04)', [DARK]: '#ffffff0f' },
+  fillHover: { default: 'rgba(10, 10, 10, 0.055)', [DARK]: '#ffffff1f' },
+  fillActive: { default: 'rgba(10, 10, 10, 0.08)', [DARK]: '#ffffff2e' },
 
-  // Borders: Grok uses a solid warm hairline, plus a white ring on controls
-  borderSubtle: '#211f1e',
-  border: '#2b2927',
-  borderStrong: '#3d3a37',
-  borderControl: 'rgba(255, 255, 255, 0.12)',
-  borderFocus: '#ffffff5c',
+  // Borders: solid hairline, plus a ring on controls
+  borderSubtle: { default: '#f0f0ee', [DARK]: '#211f1e' },
+  border: { default: '#e9e9e7', [DARK]: '#2b2927' },
+  borderStrong: { default: '#d9d9d6', [DARK]: '#3d3a37' },
+  borderControl: { default: 'rgba(37, 37, 37, 0.12)', [DARK]: 'rgba(255, 255, 255, 0.12)' },
+  borderFocus: { default: 'rgba(10, 10, 10, 0.36)', [DARK]: '#ffffff5c' },
 
   // Text
-  textStrong: '#ffffff', // headings and highlighted lead phrases
-  text: '#fcfcfc',
-  textBody: 'rgba(255, 255, 255, 0.75)', // card descriptions
-  textNav: 'rgba(255, 255, 255, 0.6)', // idle nav links, ghost buttons
-  textSecondary: '#9e9e9e',
-  textTertiary: '#858585',
-  textDisabled: '#636363',
-  textInverse: '#201f1d', // on white buttons
-  textOnMedia: 'rgba(255, 255, 255, 0.78)',
+  textStrong: { default: '#0a0a0a', [DARK]: '#ffffff' },  // headings and highlighted lead phrases
+  text: { default: '#0a0a0a', [DARK]: '#fcfcfc' },
+  textBody: { default: 'rgba(37, 37, 37, 0.75)', [DARK]: 'rgba(255, 255, 255, 0.75)' },  // card descriptions
+  textNav: { default: 'rgba(37, 37, 37, 0.6)', [DARK]: 'rgba(255, 255, 255, 0.6)' },  // idle nav links, ghost buttons
+  textSecondary: { default: '#7d8187', [DARK]: '#9e9e9e' },
+  textTertiary: { default: '#9b9ea3', [DARK]: '#858585' },
+  textDisabled: { default: '#b8babe', [DARK]: '#636363' },
+  textInverse: { default: '#fdfdfc', [DARK]: '#201f1d' },  // on white buttons
+  textOnMedia: { default: 'rgba(255, 255, 255, 0.78)', [DARK]: 'rgba(255, 255, 255, 0.78)' },
 
-  // Solid emphasis: Grok's primary actions are white
-  emphasis: '#ffffff',
-  emphasisHover: '#e8e8e5',
+  // Solid emphasis: Grok's primary action: black on light, white on dark
+  emphasis: { default: '#0a0a0a', [DARK]: '#ffffff' },
+  emphasisHover: { default: '#2a2a2a', [DARK]: '#e8e8e5' },
 
   // Chat bubbles
-  bubbleUser: '#ecece8',
-  bubbleUserText: '#141414',
-  bubbleAgent: 'rgba(255, 255, 255, 0.06)',
-  bubbleAgentText: '#f2f2f2',
+  bubbleUser: { default: '#0a0a0a', [DARK]: '#ecece8' },
+  bubbleUserText: { default: '#fdfdfc', [DARK]: '#141414' },
+  bubbleAgent: { default: 'rgba(16, 16, 0, 0.04)', [DARK]: 'rgba(255, 255, 255, 0.06)' },
+  bubbleAgentText: { default: '#0a0a0a', [DARK]: '#f2f2f2' },
 
   // Accent and status
-  accent: '#64b5ff',
-  accentHover: '#8ec9ff',
-  accentSubtle: 'rgba(100, 181, 255, 0.12)',
-  success: '#00c972',
-  successSubtle: 'rgba(0, 201, 114, 0.12)',
-  warning: '#f1b467',
-  warningSubtle: 'rgba(241, 180, 103, 0.12)',
-  danger: '#fc6b83',
-  dangerSubtle: 'rgba(252, 107, 131, 0.12)',
-  focusRing: 'rgba(100, 181, 255, 0.5)',
+  accent: { default: '#2f6fed', [DARK]: '#64b5ff' },
+  accentHover: { default: '#1f5ad6', [DARK]: '#8ec9ff' },
+  accentSubtle: { default: 'rgba(47, 111, 237, 0.1)', [DARK]: 'rgba(100, 181, 255, 0.12)' },
+  success: { default: '#1f8a65', [DARK]: '#00c972' },
+  successSubtle: { default: 'rgba(31, 138, 101, 0.1)', [DARK]: 'rgba(0, 201, 114, 0.12)' },
+  warning: { default: '#a86400', [DARK]: '#f1b467' },
+  warningSubtle: { default: 'rgba(214, 138, 0, 0.12)', [DARK]: 'rgba(241, 180, 103, 0.12)' },
+  danger: { default: '#cf2d56', [DARK]: '#fc6b83' },
+  dangerSubtle: { default: 'rgba(207, 45, 86, 0.1)', [DARK]: 'rgba(252, 107, 131, 0.12)' },
+  focusRing: { default: 'rgba(47, 111, 237, 0.4)', [DARK]: 'rgba(100, 181, 255, 0.5)' },
 });
 
 /** Key colors of each mesh palette, for small solid accents (dots, icons, charts). */
@@ -206,18 +216,31 @@ export const gradients = stylex.defineVars({
   iridescent: `linear-gradient(90deg, ${LAVENDER.lilac}, ${LAVENDER.pink} 35%, ${LAVENDER.peach} 65%, ${EMBER.apricot})`,
   // Two layers: surface fill (padding-box) over the accent (border-box).
   // Used through effects.glowBorder.
-  glowBorder: `linear-gradient(${SURFACE_HEX}, ${SURFACE_HEX}), linear-gradient(120deg, ${LAVENDER.lilac}, ${LAVENDER.pink} 35%, ${LAVENDER.peach} 65%, ${EMBER.apricot})`,
+  glowBorder: {
+    default: `linear-gradient(${SURFACE_LIGHT}, ${SURFACE_LIGHT}), linear-gradient(120deg, ${LAVENDER.lilac}, ${LAVENDER.pink} 35%, ${LAVENDER.peach} 65%, ${EMBER.apricot})`,
+    [DARK]: `linear-gradient(${SURFACE_DARK}, ${SURFACE_DARK}), linear-gradient(120deg, ${LAVENDER.lilac}, ${LAVENDER.pink} 35%, ${LAVENDER.peach} 65%, ${EMBER.apricot})`,
+  },
 
   // Eased black scrim for text over meshes (ElevenLabs' easing curve).
   scrim:
     'linear-gradient(to top, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.592) 8.07%, rgba(0, 0, 0, 0.571) 15.54%, rgba(0, 0, 0, 0.538) 22.5%, rgba(0, 0, 0, 0.495) 29.04%, rgba(0, 0, 0, 0.444) 35.26%, rgba(0, 0, 0, 0.389) 41.25%, rgba(0, 0, 0, 0.33) 47.1%, rgba(0, 0, 0, 0.27) 52.9%, rgba(0, 0, 0, 0.211) 58.75%, rgba(0, 0, 0, 0.156) 64.74%, rgba(0, 0, 0, 0.105) 70.96%, rgba(0, 0, 0, 0.062) 77.5%, rgba(0, 0, 0, 0.029) 84.46%, rgba(0, 0, 0, 0.008) 91.93%, rgba(0, 0, 0, 0) 100%)',
 
-  // Grok-style lighting on dark surfaces.
-  spotlight: 'radial-gradient(60% 100% at 50% 0%, #ffffff1f 0%, #ffffff0a 50%, #ffffff00 80%)',
-  sheen: 'linear-gradient(180deg, #ffffff0a 0%, #ffffff00 40%)',
+  // Grok-style lighting on surfaces.
+  spotlight: {
+    default: 'radial-gradient(60% 100% at 50% 0%, rgba(10, 10, 10, 0.04) 0%, rgba(10, 10, 10, 0) 80%)',
+    [DARK]: 'radial-gradient(60% 100% at 50% 0%, #ffffff1f 0%, #ffffff0a 50%, #ffffff00 80%)',
+  },
+  sheen: {
+    default: 'linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 40%)',
+    [DARK]: 'linear-gradient(180deg, #ffffff0a 0%, #ffffff00 40%)',
+  },
   // Eased fade into the canvas color, for section edges and scroll fades.
-  fadeToBg:
-    'linear-gradient(180deg, rgba(10, 10, 10, 0) 0%, rgba(10, 10, 10, 0.03) 10%, rgba(10, 10, 10, 0.11) 20%, rgba(10, 10, 10, 0.24) 30%, rgba(10, 10, 10, 0.4) 40%, rgba(10, 10, 10, 0.57) 50%, rgba(10, 10, 10, 0.73) 60%, rgba(10, 10, 10, 0.86) 70%, rgba(10, 10, 10, 0.95) 80%, rgba(10, 10, 10, 1) 100%)',
+  fadeToBg: {
+    default:
+      'linear-gradient(180deg, rgba(248, 248, 246, 0) 0%, rgba(248, 248, 246, 0.03) 10%, rgba(248, 248, 246, 0.11) 20%, rgba(248, 248, 246, 0.24) 30%, rgba(248, 248, 246, 0.4) 40%, rgba(248, 248, 246, 0.57) 50%, rgba(248, 248, 246, 0.73) 60%, rgba(248, 248, 246, 0.86) 70%, rgba(248, 248, 246, 0.95) 80%, rgba(248, 248, 246, 1) 100%)',
+    [DARK]:
+      'linear-gradient(180deg, rgba(10, 10, 10, 0) 0%, rgba(10, 10, 10, 0.03) 10%, rgba(10, 10, 10, 0.11) 20%, rgba(10, 10, 10, 0.24) 30%, rgba(10, 10, 10, 0.4) 40%, rgba(10, 10, 10, 0.57) 50%, rgba(10, 10, 10, 0.73) 60%, rgba(10, 10, 10, 0.86) 70%, rgba(10, 10, 10, 0.95) 80%, rgba(10, 10, 10, 1) 100%)',
+  },
 });
 
 /* ---------------------------------------------------------------- *
@@ -319,18 +342,19 @@ export const tracking = stylex.defineVars({
  * ---------------------------------------------------------------- */
 
 export const shadows = stylex.defineVars({
-  raised: '0 2px 8px #0000002e',
+  raised: { default: '0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 8px rgba(0, 0, 0, 0.05)', [DARK]: '0 2px 8px #0000002e' },
   // Nested panels (pair with a 1px border)
   panel: '0 1px 2px rgba(0, 0, 0, 0.03), 0 12px 32px -12px rgba(0, 0, 0, 0.12)',
   // App window frame (Grok uses a faint warm shadow)
   window: '0 2px 6px rgba(72, 48, 12, 0.03), 0 8px 12px rgba(72, 48, 12, 0.03)',
-  menu: '0 2px 6px #0000004d, 0 8px 12px #00000040',
-  diffuse: '0 0 0 1px #ffffff16, 0 12px 32px #00000040',
+  menu: { default: '0 2px 6px rgba(0, 0, 0, 0.06), 0 8px 12px rgba(0, 0, 0, 0.05)', [DARK]: '0 2px 6px #0000004d, 0 8px 12px #00000040' },
+  // Grok card ring
+  diffuse: { default: '0 0 0 1px #e9e9e7, 0 1px 2px rgba(0, 0, 0, 0.03)', [DARK]: '0 0 0 1px #ffffff16, 0 12px 32px #00000040' },
   glow: `0 0 24px -6px ${LAVENDER.pink}66, 0 0 44px -10px ${EMBER.apricot}55`,
-  focus: '0 0 0 3px rgba(100, 181, 255, 0.25)',
-  focusDanger: '0 0 0 3px rgba(252, 107, 131, 0.22)',
-  // Hairline inner ring for orbs and media on dark.
-  ring: 'inset 0 0 0 1px #ffffff1f',
+  focus: { default: '0 0 0 3px rgba(47, 111, 237, 0.2)', [DARK]: '0 0 0 3px rgba(100, 181, 255, 0.25)' },
+  focusDanger: { default: '0 0 0 3px rgba(207, 45, 86, 0.18)', [DARK]: '0 0 0 3px rgba(252, 107, 131, 0.22)' },
+  // Hairline inner ring for orbs and media.
+  ring: { default: 'inset 0 0 0 1px rgba(10, 10, 10, 0.08)', [DARK]: 'inset 0 0 0 1px #ffffff1f' },
 });
 
 export const blurs = stylex.defineVars({

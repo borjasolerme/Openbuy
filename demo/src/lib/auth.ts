@@ -13,6 +13,16 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const MIN_PASSWORD_LENGTH = 8;
 
+/**
+ * Fake demo account, shown on the login page. It is created in this browser
+ * the first time someone logs in with it.
+ */
+export const DEMO_ACCOUNT = {
+  name: 'Demo user',
+  email: 'demo@openbuy.dev',
+  password: 'openbuy-demo',
+} as const;
+
 export type User = { name: string; email: string };
 
 type StoredUser = User & { salt: string; hash: string; createdAt: number };
@@ -88,8 +98,13 @@ export async function signUp(input: { name: unknown; email: unknown; password: u
 }
 
 export async function logIn(input: { email: unknown; password: unknown }): Promise<User> {
-  const user = readUsers()[normalizeEmail(input.email)];
-  const hash = user && (await hashPassword(String(input.password ?? ''), fromBase64(user.salt)));
+  const email = normalizeEmail(input.email);
+  const password = String(input.password ?? '');
+  if (email === DEMO_ACCOUNT.email && password === DEMO_ACCOUNT.password && !readUsers()[email]) {
+    return signUp(DEMO_ACCOUNT);
+  }
+  const user = readUsers()[email];
+  const hash = user && (await hashPassword(password, fromBase64(user.salt)));
   if (!user || hash !== user.hash) throw new AuthError('Email or password is incorrect.');
   return startSession(user);
 }

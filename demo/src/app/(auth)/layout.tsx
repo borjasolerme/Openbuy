@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import * as stylex from '@stylexjs/stylex';
-import { colors, fontSizes, fontWeights, gradients, radii, space, tracking } from '@/styles/tokens.stylex';
+import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { colors, fontSizes, fontWeights, radii, space, tracking } from '@/styles/tokens.stylex';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -9,6 +10,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <span aria-hidden {...stylex.props(styles.mark)} />
         Openbuy
       </Link>
+      <div {...stylex.props(styles.toggle)}>
+        <ThemeToggle />
+      </div>
       <main {...stylex.props(styles.main)}>{children}</main>
     </div>
   );
@@ -41,7 +45,12 @@ const styles = stylex.create({
     width: '14px',
     height: '14px',
     borderRadius: radii.full,
-    backgroundImage: gradients.meshEmber,
+    backgroundColor: colors.textStrong,
+  },
+  toggle: {
+    position: 'absolute',
+    top: space.md,
+    right: space.md,
   },
   main: {
     position: 'relative',

@@ -200,16 +200,23 @@ npm run typecheck   # all workspaces
 
 Routes of the demo app:
 
-| Route               | What                                                  |
-| ------------------- | ----------------------------------------------------- |
-| `/`                 | Dashboard: log of every attempt (globe TODO)          |
-| `/store`            | Demo store, with what the rules do with each price    |
-| `/bank`             | Bank page on the phone (Yes / No)                     |
-| `/design-system`    | Design system showcase: every token and component     |
-| `/signup`, `/login` | Auth forms built from the primitives                  |
-| `/account`          | Signed-in page (client-side guard)                    |
-| `/api/products`     | `GET`: catalogue (browse stage)                       |
-| `/api/checkout`     | `POST`: checkout stub, answers `501` for now          |
+| Route                | Access    | What                                               |
+| -------------------- | --------- | -------------------------------------------------- |
+| `/`                  | Public    | Homepage: one hero, Sign up / Try the demo         |
+| `/login`, `/signup`  | Public    | Auth forms; the login page shows the demo account  |
+| `/dashboard`         | Signed in | Log of every attempt (globe TODO)                  |
+| `/store`             | Signed in | Demo store, with what the rules do with each price |
+| `/bank`              | Signed in | Bank page on the phone (Yes / No)                  |
+| `/design-system`     | Signed in | Design system showcase (`noindex`)                 |
+| `/api/products`      | Public    | `GET`: catalogue (browse stage)                    |
+| `/api/checkout`      | Public    | `POST`: checkout stub, answers `501` for now       |
+
+**Demo account:** `demo@openbuy.dev` / `openbuy-demo`. It is shown on the
+homepage and the login page, where "Log in with the demo account" signs in with
+one click. The account is created in your browser the first time you use it.
+
+"Signed in" is a client-side guard over the demo auth in `localStorage`, so
+these pages are hidden, not protected: their HTML is still served to anyone.
 
 Run the agent (needs `ANTHROPIC_API_KEY` and the demo app running):
 
@@ -226,26 +233,28 @@ at another store.
 ```
 packages/merchant/              @openbuy/merchant, the SDK the store installs
   src/index.ts                  rules and rate-limit defaults, detectStage(), createOpenbuy() stub
-demo/                           Next.js app: store, /bank page, dashboard, design system
+demo/                           Next.js app
   babel.config.js               StyleX Babel plugin
   postcss.config.js             StyleX PostCSS plugin (fills @stylex; in stylex.css)
-  src/app/                      routes, root layout, stylex.css (the only stylesheet)
-    page.tsx                    dashboard
-    store/, bank/               demo store, bank page on the phone
-    design-system/              design system showcase
-    (auth)/                     login, signup, account
+  src/app/                      root layout (theme script), stylex.css (the only stylesheet)
+    page.tsx                    homepage
+    (auth)/                     login, signup
+    (app)/                      signed-in pages: layout with the guard and app header
+      dashboard/, store/, bank/, design-system/
     api/products/, api/checkout/
   src/styles/
-    tokens.stylex.ts            all tokens (stylex.defineVars), media queries (defineConsts)
+    tokens.stylex.ts            all tokens, light by default and dark via prefers-color-scheme
+    themes.ts                   explicit light and dark themes for the toggle
     effects.ts                  mesh fills per palette, film grain, gradient hairline border
   src/components/
     ui/                         primitives, import from '@/components/ui'
-    demo/                       DemoPage shell for the Openbuy demo pages
-    showcase/                   pieces of the /design-system page
-    auth/                       login/signup/account client components
+    theme/                      ThemeToggle and the no-flash theme script
+    showcase/                   SiteHeader and the pieces of /design-system
+    demo/                       DemoPage shell for the signed-in pages
+    auth/                       login/signup forms, demo account, route guard
   src/lib/
     products.ts                 catalogue: one product per rule outcome
-    auth.ts                     demo auth (localStorage, PBKDF2), NOT production-safe
+    auth.ts                     demo auth (localStorage, PBKDF2) + DEMO_ACCOUNT, NOT production-safe
 demo/agent/                     demo AI agent built with Mastra
   src/agent.ts                  agent + tools (list-products, checkout); signing TODO
   src/cli.ts                    npm run agent -- "<what to buy>"
@@ -256,13 +265,25 @@ Next.js: the same code can run in Hono, Bun or Express.
 
 ## Design system
 
-The demo app is styled only with [StyleX](https://stylexjs.com). The look
-combines **Grok's** minimal dark UI (measured on grok.com/product/bot: warm
-`#131211` canvas, borderless 28px cards, solid `#2b2927` hairlines, white 36px
-pill buttons, tight 525-weight headlines) with **ElevenLabs'** signature color:
-painterly mesh gradients with film grain (their voice "orbs" and gradient
-panels), used for orbs, avatars and feature panels. Page backgrounds stay flat,
-like Grok. See it all at `/design-system`.
+The demo app is styled only with [StyleX](https://stylexjs.com). The base is
+**Grok Bot** ([grok.com/product/bot](https://grok.com/product/bot)) in a light
+and a dark theme, with **ElevenLabs'** signature color as an accent: painterly
+mesh gradients with film grain (their voice "orbs" and gradient panels), used
+for orbs, avatars and feature panels. Page backgrounds stay flat, like Grok.
+See it all at `/design-system` (after logging in).
+
+### Light and dark
+
+Light is the default and dark follows the system setting
+(`prefers-color-scheme`), so every color, theme-dependent gradient and shadow
+token has a `default` (light) and a `[DARK]` value in `tokens.stylex.ts`. The
+moon/sun button in the header (`ThemeToggle`) picks one explicitly: it puts the
+`lightTheme` or `darkTheme` class from `themes.ts` on `<html>` and saves the
+choice in `localStorage`. A small inline script in the root layout applies the
+saved theme before first paint, so there is no flash.
+
+`themes.ts` repeats the light and dark values of the tokens, because StyleX
+only accepts static values in `createTheme`. Change both files together.
 
 ### Components
 
@@ -297,8 +318,13 @@ All tokens live in [`demo/src/styles/tokens.stylex.ts`](demo/src/styles/tokens.s
 | `media` | breakpoints and reduced motion (`defineConsts`, since CSS variables can't be used in `@media`) |
 
 Grok values come from rendering grok.com/product/bot and reading computed
-styles: canvas `#131211`, cards `#181716` (28px radius, 28px padding, no
-border), nested panels `#201f1d` (12px, 1px `#2b2927` + soft shadow), buttons
+styles. **Light:** canvas `#f8f8f6`, header `rgba(248, 248, 246, 0.92)` over
+`blur(12px)`, text `#0a0a0a`, muted text `#7d8187`, hairlines `#e9e9e7`,
+feature panels `#f1f1ef` (28px radius) holding `#fdfdfc` cards (16px, a 1px
+`#e9e9e7` ring), black `#0a0a0a` pill buttons with `#fdfdfc` text, secondary
+buttons with a 12% ring. **Dark:** canvas `#131211`, cards `#181716` (28px
+radius, 28px padding, no border), nested panels `#201f1d` (12px, 1px `#2b2927`
++ soft shadow). **Both:** buttons
 36px / 14px / weight 550 / -0.2px, secondary buttons with a 12% white ring,
 nav links 32px at 60% white, a 57px header at `rgba(19,18,17,.92)` over
 `blur(12px)`, headings 68/52/34/24px at 525 or 500, 13px section labels under
@@ -344,14 +370,16 @@ Both sites use proprietary fonts, so this uses Geist instead.
 ### Auth is a demo
 
 `demo/src/lib/auth.ts` keeps accounts in `localStorage` with PBKDF2-hashed
-passwords. Everything stays in the browser, so it is **not secure**. Swap its
-four functions for real API calls before shipping.
+passwords, including the demo account (`DEMO_ACCOUNT`). Everything stays in the
+browser, so it is **not secure**. Swap its four functions for real API calls
+before shipping.
 
 ## Status
 
 | Part                              | State                                       |
 | --------------------------------- | ------------------------------------------- |
-| Design system (StyleX)            | Done: tokens, primitives, showcase          |
+| Design system (StyleX)            | Done: light + dark tokens, primitives       |
+| Homepage, login, signup           | Done (demo auth + demo account)             |
 | Store catalogue (`/api/products`) | Works                                       |
 | Checkout (`/api/checkout`)        | Stub: answers `501`                         |
 | 5 checks (`openbuy.evaluate`)     | Stub: throws "Not implemented yet"          |

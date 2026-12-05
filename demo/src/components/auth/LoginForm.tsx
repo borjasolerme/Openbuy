@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import * as stylex from '@stylexjs/stylex';
 import { logIn } from '@/lib/auth';
 import { AuthCard } from './AuthCard';
+import { DemoAccount } from './DemoAccount';
 import { useAuthRedirect } from './useRedirect';
 import { linkStyles } from './linkStyles';
 
@@ -16,6 +17,7 @@ export function LoginForm() {
     <AuthCard
       title="Welcome back"
       subtitle="Log in to your Openbuy account."
+      before={<DemoAccount />}
       fields={[
         { label: 'Email', name: 'email', type: 'email', autoComplete: 'email', autoFocus: true },
         { label: 'Password', name: 'password', type: 'password', autoComplete: 'current-password' },
@@ -23,7 +25,7 @@ export function LoginForm() {
       submitLabel="Log in"
       onSubmit={async (values) => {
         await logIn({ email: values.email, password: values.password });
-        router.push('/account');
+        router.push('/dashboard');
       }}
       footer={
         <>
