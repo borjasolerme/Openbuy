@@ -105,6 +105,116 @@ receipt) is the real SDK.
 Accounts, guardrails and the activity log survive a restart (the JSON file). The
 demo store's pending approvals and receipts are in memory and reset.
 
+## Dashboard: the globe
+
+The dashboard's Globe tab shows every attempt on the signed-in person's store on a 3D globe
+(three.js), with an arc from where the agent's request came from to the store,
+colored by result (paid, needs OK, blocked, rejected), plus 24-hour totals and
+the latest attempts. It updates live over Server-Sent Events.
+
+How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
+
+- **Three layers:** a semi-transparent ocean sphere with a fresnel rim and a
+  halo, twinkling land dots, and animated arcs with landing rings.
+- **Dot placement:** a Fibonacci (sunflower) spiral via `setFromSphericalCoords`,
+  so dots don't bunch up at the poles.
+- **Country mapping:** `public/globe/countries.png` encodes a country id in each
+  land pixel (`id = R * 256 + G`, `B = 255` marks land). The scene reads it with
+  `getImageData`, tags every dot with its country, and animates countries as a
+  group: those with attempts glow, and pulse when a new one arrives.
+- **Performance:** renders with `setAnimationLoop` only while the globe is on
+  screen and the tab is visible, antialias off and pixel ratio capped at 2,
+  resizes batched per frame. three.js loads in its own chunk, only on the
+  dashboard. Reduced motion turns off rotation and arc animation.
+- **Theme:** colors come from design tokens (read from hidden swatches), so the
+  globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
+
+**Data.** Everything on the globe and in Activity is real: what the account's
+stores reported through the SDK. There is no database yet: the live log is in
+memory in the server process (`attempts.server.ts`), and after a restart it is
+refilled from the reported events, which the platform keeps on disk
+(`loadAttempts` in `lib/globe-events.ts`). For the demo account, that is every
+purchase the shopping agent on `/agent` tried.
+
+**From the checkout to the globe.** Every decision a store reports
+(`POST /api/v1/events`) goes into that account's log (`recordOnGlobe`), with
+what was bought (`evaluate`'s `description`) and where the request came from
+(`evaluate`'s `location`). The store reads the location from the CDN's
+geolocation headers (Vercel's `x-vercel-ip-*` or Cloudflare's `cf-ip*`). The
+shopping agent passes on the location of the person chatting with it; on
+localhost there are no CDN headers, so in development the server looks up the
+location of its own public IP once an hour (`locationOfRequest` in
+`lib/geo.ts`, using ipwho.is). A report without a location is drawn from the
+store's own city.
+
+**An arc per state.** A purchase that needs the person's OK flies once in the
+"needs OK" color; when the answer arrives it flies again in the final color
+(paid, or refused), and the totals move with it (`currentOutcome`). An approval
+nobody answered within 10 minutes is shown as expired.
+
+The store API doesn't check who is asking (demo auth is client-side), so a
+real backend must authorize it.
+
+To regenerate the country map (Natural Earth, public domain):
+
+```sh
+cd demo
+curl -sLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson
+node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
+```
+
+## Dashboard: payment details
+
+The Globe and Activity tabs share one live attempt log (`AttemptsProvider`):
+every decision the SDK reports (browse, cart and checkout). The Globe tab shows the latest 12 with a link to
+Activity, which lists them all with filters (Paid, Waiting for OK, Refused;
+they don't overlap). A payment and its updates, such as the person's answer,
+show up in both tabs at once. The globe and the totals count checkouts only.
+
+Click any payment, in the globe's log or in Activity, to open its details:
+
+- **Buyer:** who the purchase was for (name and email), as the store or the
+  agent sent it. An agent's claim isn't verified, and the panel says so.
+- **Agent:** its name, whether it was verified and with which protocol, and the
+  domain that signed (`Signature-Agent`).
+- **Decision:** why (reason, refusal code), the guardrails version, and every
+  check that ran (rate limit, identity, stage, guardrails), passed or failed.
+- **Request:** time, where it came from, the attempt id.
+- **The person's answer** for "needs OK" payments, live, and the **signed
+  receipt** once paid.
+- **Logs:** View or Download JSON with everything logged for that transaction:
+  the SDK's full decision (identity, intent, limits, mandates, checks), the
+  events it reported, the approval record and the signed receipt with its
+  public key. Payment tokens are redacted. It comes from
+  `GET /api/demo-store/[accountId]/transactions/[attemptId]`, which also
+  finds purchases made at the shopping agent's stores.
+
+The buyer comes from the SDK: `evaluate({ buyer })` for a store's signed-in
+customer, else the `buyer` an agent sends (ACP's shape or `{ name, email }`).
+The shopping agent does not send a buyer yet.
+
+## Dashboard: settings
+
+The dashboard's Settings tab:
+
+- **Store:** name and location (a city from a short list). The SDK gets the
+  name with the guardrails (`store.name` in `GET /api/v1/policy`), within a
+  minute and with no deploy, and uses it for approval prompts and receipts
+  (`openbuy.merchantName()`). The globe uses the name and the city.
+- **Decision model (optional):** Off, Advise or Decide, for the checkouts the
+  guardrails send to the person (see
+  [Review](../README.md#review-an-optional-decision-model)). The SDK gets it with the
+  guardrails (`review.mode`), and asks Openbuy's model at
+  `POST /api/v1/review`. The card shows which model answers on this server.
+- **API key:** show, copy, rotate. Rotating replaces the key at once, so the
+  store needs the new one in `OPENBUY_API_KEY`.
+- **SDK connection:** when a store using the key last read the guardrails and
+  last reported a decision (kept in memory). The dashboard's own reads send
+  `x-openbuy-client: dashboard` and don't count.
+- **Account:** ID, email, created.
+
+API: `GET`/`PUT /api/v1/account`, `POST /api/v1/account/key`, `POST /api/v1/review`, all with the key.
+
 ## Look
 
 The demo app is styled only with [StyleX](https://stylexjs.com). The base is
