@@ -3,6 +3,7 @@ import { AccountProvider } from '@/components/dashboard/AccountContext';
 import { Activity } from '@/components/dashboard/Activity';
 import { AttemptsProvider } from '@/components/dashboard/AttemptsContext';
 import { DashboardTabs } from '@/components/dashboard/DashboardTabs';
+import { GetStarted } from '@/components/dashboard/GetStarted';
 import { GuardrailsEditor } from '@/components/dashboard/GuardrailsEditor';
 import { SdkGuide } from '@/components/dashboard/SdkGuide';
 import { Settings } from '@/components/dashboard/Settings';
@@ -27,6 +28,8 @@ export default function DashboardPage() {
               { id: 'settings', label: 'Settings', content: <Settings /> },
             ]}
           />
+          {/* In the corner, on every tab, until the store reports its first request. */}
+          <GetStarted />
         </AttemptsProvider>
       </AccountProvider>
     </AppPage>
