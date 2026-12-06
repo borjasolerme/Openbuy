@@ -8,11 +8,7 @@
 # npm trusted publishing: GitHub proves to npm which repo and workflow is
 # staging (OIDC), so no npm token is stored here, and npm attaches a
 # provenance statement that links the package to this commit.
-#
-# The very first release needs a token (trusted publishing is set up on a
-# package that already exists): put it in the NPM_TOKEN secret for that one
-# run, then delete it. npm tries trusted publishing first and falls back to
-# the token.
+
 name: Release SDK
 
 on:
@@ -52,5 +48,3 @@ jobs:
       - run: npm test -w @openbuy/merchant
 
       - run: npm stage publish -w @openbuy/merchant
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

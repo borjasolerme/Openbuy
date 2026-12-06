@@ -7,6 +7,12 @@ version may include breaking changes.
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-06
+
+### Changed
+
+- README: install from npm; the Known gaps section is removed.
+
 ## 0.1.0 - 2026-12-06
 
 The first release on npm.
