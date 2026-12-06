@@ -47,4 +47,4 @@ jobs:
       - run: npm run typecheck -w @openbuy/merchant
       - run: npm test -w @openbuy/merchant
 
-      - run: npm stage publish -w @openbuy/merchant
+      - run: npm stage publish -w @openbuy/merchant --loglevel verbose
