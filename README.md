@@ -1,4 +1,4 @@
-# Openbuy: the checkout SDK for payments from AI agents
+# Openbuy: decide which AI agents can pay you
 
 ![Openbuy dashboard: every purchase AI agents attempt on your site, live on a globe](docs/assets/dashboard.jpg)
 
