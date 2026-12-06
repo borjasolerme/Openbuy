@@ -1,9 +1,9 @@
-# Openbuy
+# Openbuy: the checkout SDK for AI shopping agents
 
 ![Openbuy dashboard: every purchase AI agents attempt in your store, live on a globe](docs/assets/dashboard.jpg)
 
 **Let AI agents buy in your store, within limits you set, with proof of every purchase.**
-Install one SDK on your checkout. It checks which agent is buying, decides to pay, ask the person
+Install the SDK ([`@openbuy/merchant`](packages/merchant/README.md)) on your checkout. It checks which agent is buying, decides to pay, ask the person
 or block from the guardrails you set in a dashboard, and signs a receipt for every payment that you
 can hand to your bank or Stripe if a charge is disputed.
 
