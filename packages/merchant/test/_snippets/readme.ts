@@ -18,7 +18,7 @@ definePolicy({ verified: { blockAbove: null, monthlyLimit: null }, rateLimit: fa
 
 const { privateJwk, publicJwk } = await generateReceiptKey();
 const openbuy = createOpenbuy({
-  merchant: 'Demo store',
+  merchant: 'Your store',
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }, { name: 'visa-agents', network: 'visa', directoryUrl: 'https://example.test' }],
   policy,
   receiptSigningKey: privateJwk,
@@ -35,7 +35,7 @@ createOpenbuy({
 createOpenbuy({
   merchant: 'Your store',
   trustedAgents: [{ name: 'shopping-agent', profile: 'https://agent.example/.well-known/ucp' }],
-  mandateIssuers: [{ name: 'Demo wallet', keys: [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }] }],
+  mandateIssuers: [{ name: 'Your wallet', keys: [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }] }],
 });
 openbuy.updatePolicy({ verified: { autoApproveMax: money(400), blockAbove: null } });
 policyToCode(openbuy.policy);

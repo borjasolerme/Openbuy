@@ -5,7 +5,7 @@ import type { Decision } from './model.ts';
  * agent is, and what each check found. Payment credentials are never printed.
  *
  * @example
- * createOpenbuy({ merchant: 'Demo store', onDecision: (d) => console.log(explainDecision(d)) });
+ * createOpenbuy({ merchant: 'Your store', onDecision: (d) => console.log(explainDecision(d)) });
  */
 export function explainDecision(decision: Decision): string {
   const { agent, intent } = decision;

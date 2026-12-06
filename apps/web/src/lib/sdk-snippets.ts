@@ -1,0 +1,68 @@
+/** Code shown on the homepage and the SDK page. Kept in one place so they can't drift apart. */
+
+export const SDK_PACKAGE = '@openbuy/merchant';
+export const SDK_REPO_URL = 'https://github.com/borjasolerme/Openbuy/tree/main/packages/merchant';
+
+export const INSTALL_SNIPPET = `npm install ${SDK_PACKAGE}`;
+
+export const CHECKOUT_SNIPPET = `import { approvalResponse, rejectResponse } from '@openbuy/merchant';
+import { openbuy } from './openbuy';
+
+export async function POST(request: Request) {
+  const decision = await openbuy.evaluate(request, {
+    amount: 34_000, // your price, in cents
+  });
+
+  if (decision.outcome === 'reject') return rejectResponse(decision); // 400, 401, 403, 422 or 429
+  if (decision.outcome === 'needs_approval') {
+    const approval = await openbuy.requestApproval(decision); // see "Ask the person"
+    return approvalResponse(approval); // 202
+  }
+  // decision.outcome === 'allow': charge now.
+  return Response.json({ status: 'approved' });
+}`;
+
+export const DEBUG_SNIPPET = `import { createOpenbuy, explainDecision } from '@openbuy/merchant';
+
+createOpenbuy({
+  merchant: 'Your store',
+  onDecision: (decision) => console.log(explainDecision(decision)),
+});`;
+
+export const TEST_SNIPPET = `import { createOpenbuy } from '@openbuy/merchant';
+import { createTestAgent } from '@openbuy/merchant/testing';
+
+const agent = await createTestAgent();
+const openbuy = createOpenbuy({
+  merchant: 'Your store',
+  trustedAgents: [agent.trusted({ keys: true })],
+});
+
+const request = new Request('https://store.test/checkout', { method: 'POST' });
+const decision = await openbuy.evaluate(await agent.sign(request), { amount: 20_000 });
+// decision.outcome === 'allow'`;
+
+/** Client setup connected to an account. The key goes in an environment variable, never in the code. */
+export const setupSnippet = (endpoint: string) => `import { createOpenbuy } from '@openbuy/merchant';
+
+export const openbuy = createOpenbuy({
+  merchant: 'Your store',
+  // Your guardrails come from the dashboard, and every decision shows up there.
+  account: {
+    apiKey: process.env.OPENBUY_API_KEY!,
+    endpoint: '${endpoint}',
+  },
+  trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
+});`;
+
+export const envSnippet = (apiKey: string) => `OPENBUY_API_KEY=${apiKey}`;
+
+export const APPROVAL_SNIPPET = `// decision.outcome === 'needs_approval'
+const approval = await openbuy.requestApproval(decision);   // expires in 10 minutes
+
+// When the person answers (your bank challenge, 3-D Secure, your own page):
+await openbuy.resolveApproval(approval.id, 'approved');     // or 'declined'
+
+// When the agent asks again:
+const current = await openbuy.getApproval(approval.id);
+return approvalResponse(current);   // 202 pending · 402 declined or expired · 200 approved`;

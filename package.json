@@ -6,17 +6,16 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "demo",
-    "demo/agent"
+    "apps/*"
   ],
   "scripts": {
-    "dev": "npm run build:sdk && npm run dev -w @openbuy/demo",
+    "dev": "npm run build:sdk && npm run dev -w @openbuy/web",
     "dev:sdk": "npm run dev -w @openbuy/merchant",
-    "build": "npm run build:sdk && npm run build -w @openbuy/demo",
+    "build": "npm run build:sdk && npm run build -w @openbuy/web",
     "build:sdk": "npm run build -w @openbuy/merchant",
     "test": "npm test -w @openbuy/merchant",
-    "lint": "npm run lint -w @openbuy/demo",
-    "agent": "npm run start -w @openbuy/demo-agent --",
+    "lint": "npm run lint -w @openbuy/web",
+    "db:migrate": "npm run db:migrate -w @openbuy/web",
     "typecheck": "npm run build:sdk && npm run typecheck --workspaces --if-present"
   },
   "engines": {
