@@ -78,6 +78,7 @@ npm run dev                           # http://localhost:3000
 | `DATABASE_URL_APP` | The same, as a role that can't change the schema (optional) | See [apps/web](apps/web/README.md#security) |
 | `BETTER_AUTH_SECRET` | Signing the login sessions | `openssl rand -base64 32` |
 | `BETTER_AUTH_URL` | The app's own address | `http://localhost:3000` locally |
+| `RESEND_API_KEY` | Verification and password-reset emails (optional locally: they are printed to the console) | [resend.com](https://resend.com/api-keys) |
 | `OPENROUTER_API_KEY` | The decision model (optional) | [openrouter.ai](https://openrouter.ai/keys) |
 
 Other commands: `npm test` (SDK tests), `npm run typecheck`, `npm run lint`, `npm run build`.

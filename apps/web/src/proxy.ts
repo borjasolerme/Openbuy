@@ -9,10 +9,10 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith('/dashboard') && !session) {
     return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(pathname + search)}`, request.url));
   }
-  if ((pathname === '/login' || pathname === '/signup') && session) {
+  if ((pathname === '/login' || pathname === '/signup' || pathname === '/two-factor') && session) {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
   return NextResponse.next();
 }
 
-export const config = { matcher: ['/dashboard/:path*', '/login', '/signup'] };
+export const config = { matcher: ['/dashboard/:path*', '/login', '/signup', '/two-factor'] };
