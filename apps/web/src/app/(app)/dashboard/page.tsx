@@ -10,7 +10,7 @@ import { Settings } from '@/components/dashboard/Settings';
 import { StoreDashboard } from '@/components/dashboard/StoreDashboard';
 import { AppPage } from '@/components/layout/AppPage';
 
-export const metadata: Metadata = { title: 'Dashboard' };
+export const metadata: Metadata = { title: 'Dashboard', robots: { index: false, follow: false } };
 
 // The whole product in one place: transactions on the globe, what happened, the guardrails, and the SDK.
 export default function DashboardPage() {
