@@ -829,7 +829,7 @@ above `blockAbove`, charging more than the price evaluated).
   test agent can sign with each (`key`, `ucp: true`), but no test does yet.
 - **Not tested with live agent traffic.** The tests use the SDK's own test
   agent and, for AP2, chains made by AP2's reference SDK.
-- **No license yet**, and not published to npm.
+- **Not published to npm yet.**
 
 ## Design practices
 
@@ -854,3 +854,7 @@ where they apply to a small library:
 - AP2 v0.2: [specification](https://ap2-protocol.org/ap2/specification/),
   [UCP AP2 mandates extension](https://ucp.dev/specification/payment/extensions/ap2-mandates/)
 - ACP 2026-04-17: [agentic-commerce-protocol](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol)
+
+## License
+
+[MIT](LICENSE)
