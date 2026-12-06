@@ -3,7 +3,7 @@
  * for, where its documentation is, and how far the SDK supports it.
  */
 export interface ProtocolInfo {
-  id: 'web-bot-auth' | 'visa-tap' | 'mastercard-agent-pay' | 'acp' | 'ap2';
+  id: 'web-bot-auth' | 'visa-tap' | 'mastercard-agent-pay' | 'acp' | 'ucp' | 'ap2';
   name: string;
   /** Who publishes it. */
   by: string;
@@ -17,7 +17,7 @@ export interface ProtocolInfo {
   follows: readonly string[];
   /** The parts it does not follow yet. */
   gaps: readonly string[];
-  /** Whether the SDK checks its cryptography (`verified`) or only reads it (`read`). */
+  /** Whether the SDK checks its cryptography (`verified`; for AP2, mandates from the issuers you list) or only reads it (`read`). */
   level: 'verified' | 'read';
   links: readonly { label: string; url: string }[];
 }
@@ -148,6 +148,35 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
     ],
   },
   {
+    id: 'ucp',
+    name: 'Universal Commerce Protocol (UCP)',
+    by: 'Google and partners',
+    answers: 'How is the checkout done across platforms, and who is the agent?',
+    summary:
+      "The agent creates and completes checkout sessions on the store and signs each request (RFC 9421) with a key from the UCP profile it names in the UCP-Agent header.",
+    support:
+      "Request signatures verified with the key from the agent's UCP profile. Checkout paths read, and AP2 mandates in the body applied.",
+    follows: [
+      'A signed request with no tag and a UCP-Agent: profile="…" header is verified as UCP',
+      "The profile must be a trusted agent's, and the key is found by keyid in its keys or in the profile document (fetched over HTTPS, cached for an hour)",
+      'The signature must cover @method, @authority, @path and ucp-agent, plus @query, idempotency-key and content-digest when they apply',
+      'Ed25519, ECDSA (ES256 is the baseline) or RSA keys, the algorithm taken from the key',
+      'At most 24 hours old when created is set; replay protection through the Idempotency-Key',
+      'Checkout session paths (/checkout-sessions) and AP2 mandates carried in the body',
+    ],
+    gaps: [
+      "The profile document's own signature is not checked",
+      'UCP signatures have no dedicated tests yet (the test agent can sign with ucp: true)',
+      'Capability negotiation and building the checkout session responses (that is your checkout)',
+    ],
+    level: 'verified',
+    links: [
+      { label: 'UCP site', url: 'https://ucp.dev/' },
+      { label: 'Request signatures', url: 'https://ucp.dev/specification/signatures/' },
+      { label: 'AP2 mandates extension', url: 'https://ucp.dev/specification/payment/extensions/ap2-mandates/' },
+    ],
+  },
+  {
     id: 'ap2',
     name: 'Agent Payments Protocol (AP2)',
     by: 'Google',
@@ -168,7 +197,7 @@ export const PROTOCOLS: readonly ProtocolInfo[] = [
       'Other constraints are ignored: line items, execution date, recurrence, allowed instruments',
       "The merchant's own duties: signing the checkout, and returning checkout and mandate receipts",
     ],
-    level: 'read',
+    level: 'verified',
     links: [
       { label: 'AP2 site', url: 'https://ap2-protocol.org/' },
       { label: 'Specification', url: 'https://ap2-protocol.org/ap2/specification/' },

@@ -239,8 +239,8 @@ describe('asking the person', () => {
 });
 
 describe('protocol catalog', () => {
-  it('lists the five protocols with https links', () => {
-    expect(PROTOCOLS.map((p) => p.id)).toEqual(['web-bot-auth', 'visa-tap', 'mastercard-agent-pay', 'acp', 'ap2']);
+  it('lists the six protocols with https links', () => {
+    expect(PROTOCOLS.map((p) => p.id)).toEqual(['web-bot-auth', 'visa-tap', 'mastercard-agent-pay', 'acp', 'ucp', 'ap2']);
     for (const protocol of PROTOCOLS) {
       expect(protocol.links.length).toBeGreaterThan(0);
       for (const link of protocol.links) expect(link.url).toMatch(/^https:\/\//);
