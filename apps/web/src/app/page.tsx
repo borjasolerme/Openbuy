@@ -44,9 +44,7 @@ export default function HomePage() {
             </Lead>
             <Stack direction="row" gap="xs" wrap justify="center">
               <Button href="/signup">Add it to your store</Button>
-              <Button href={SDK_REPO_URL} variant="secondary">
-                Read the docs
-              </Button>
+              <GitHubStar />
             </Stack>
             <InstallCommand command={INSTALL_SNIPPET} />
           </Stack>
