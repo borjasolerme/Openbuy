@@ -1,6 +1,7 @@
 # @openbuy/merchant
 
-The SDK a store installs to accept purchases from AI agents.
+The SDK a merchant installs to accept purchases from AI agents: a store, a SaaS, or any
+site that takes payments online.
 
 It runs on your server. For every request it tells you one of three things:
 allow it, ask the person first, or reject it. It works the same way whichever
@@ -28,7 +29,7 @@ environment (`OPENBUY_API_KEY`), and create the client once:
 import { createOpenbuy } from '@openbuy/merchant';
 
 export const openbuy = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   // Guardrails come from your dashboard, and every decision shows up there.
   account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://your-openbuy-endpoint' },
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
 
 ## Your rules: the policy
 
-A store decides how much to accept and when to ask the person in one `policy`.
+A merchant decides how much to accept and when to ask the person in one `policy`.
 It is plain data, validated and frozen by `definePolicy`. Every field is
 optional and falls back to the default.
 
@@ -133,12 +134,12 @@ decideCheckout(policy, { agent: 'verified', amount: money(340), currency: 'EUR' 
 
 ### Guardrails from your Openbuy account
 
-With `account`, the guardrails set in the dashboard apply to your store, and
+With `account`, the guardrails set in the dashboard apply to your business, and
 each decision and approval is reported to the dashboard:
 
 ```ts
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   account: {
     apiKey: process.env.OPENBUY_API_KEY!, // from the dashboard; a server-side secret
     endpoint: 'https://your-openbuy-endpoint',
@@ -151,7 +152,7 @@ createOpenbuy({
 
 - **Guardrails** are read with the API key and cached. They are read again at
   most once per `refreshMs`, during an `evaluate` call: there is no background
-  timer. A change saved in the dashboard reaches the store within a minute.
+  timer. A change saved in the dashboard reaches the merchant within a minute.
 - **Openbuy never blocks a checkout.** If it is slow, unreachable, the key is
   wrong, or it sends unusable guardrails, the last guardrails received keep
   applying; before the first successful read, `policy` (or the defaults) does.
@@ -217,18 +218,18 @@ What `evaluate()` answers, with the default policy. Each row has a test.
 | Unknown agent, policy says `unknown: 'block'` | reject | 401 | `signature_required` |
 | The purchase would pass the monthly or daily limit | reject | 403 | `monthly_limit`, `daily_limit` |
 | Agent blocked in `policy.agents` | reject | 403 | `agent_blocked` |
-| Currency the store doesn't sell in | reject | 403 | `currency_not_accepted` |
+| Currency the merchant doesn't sell in | reject | 403 | `currency_not_accepted` |
 | More than 5 checkout attempts in 10 s | reject | 429 | `rate_limited` |
 | ACP request without `API-Version`, or with one you don't support | reject | 400 | `missing_api_version`, `unsupported_api_version` |
 | ACP POST without `Idempotency-Key` | reject | 400 | `idempotency_key_required` |
 | Fake, tampered or expired signature at checkout | reject | 401 | `invalid_signature` |
-| Signed by an agent the store doesn't trust | reject | 401 | `untrusted_agent` |
+| Signed by an agent the merchant doesn't trust | reject | 401 | `untrusted_agent` |
 | The same signature used twice | reject | 401 | `replayed_signature` |
 | Bad signature while browsing or in the cart | allow | 200 | (catalogue and cart stay open) |
 | A browsing signature used to pay | reject | 403 | `tag_not_allowed` |
 | Visa body objects not bound to the signature | reject | 401 | `body_binding_mismatch` |
 | Amount above what a mandate allows | reject | 403 | `mandate_exceeded` |
-| Mandate expired, in another currency, or for another store | reject | 403 | `mandate_expired`, `mandate_currency_mismatch`, `mandate_merchant_mismatch` |
+| Mandate expired, in another currency, or for another merchant | reject | 403 | `mandate_expired`, `mandate_currency_mismatch`, `mandate_merchant_mismatch` |
 | Mandate from an issuer in `mandateIssuers` that does not verify | reject | 403 | `mandate_invalid` |
 | Same `Idempotency-Key`, same endpoint and request | the first decision again, `replayed: true` | | |
 | Same `Idempotency-Key`, same endpoint, different request | reject | 422 | `idempotency_conflict` |
@@ -340,7 +341,7 @@ Only agents you list are accepted:
 
 ```ts
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   trustedAgents: [
     // Sends Signature-Agent: keys come from https://chatgpt.com/.well-known/http-message-signatures-directory
     { name: 'chatgpt.com', origin: 'https://chatgpt.com' },
@@ -379,7 +380,7 @@ The identity is recorded with protocol `ucp` and tag `ucp`. The stage check
 A mandate is what the person authorized. It can only make limits stricter:
 the effective limit is the minimum of your rules and every mandate present. A
 €900 mandate does not raise your €300 auto-approve limit; a €150 mandate lowers
-it. An expired mandate, one in another currency, or one for another store
+it. An expired mandate, one in another currency, or one for another merchant
 rejects the checkout.
 
 - **AP2 v0.2.** Checkout and Payment mandates, each open or closed, as SD-JWTs.
@@ -398,7 +399,7 @@ Pass mandates you obtained yourself with `evaluate(request, { mandates })`.
 
 ```ts
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   mandateIssuers: [{ name: 'Your wallet', keys: [{ kty: 'EC', crv: 'P-256', x: '…', y: '…' }] }],
 });
 ```
@@ -451,9 +452,9 @@ agent to relay and act on:
   "error": { "code": "over_limit", "message": "650.00 EUR is above the 500.00 EUR limit" },
   "attempt_id": "5f0c…",
   "guidance": {
-    "message": "The store does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.",
+    "message": "The seller does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.",
     "action": "ask_person",
-    "next": "Tell the person. They can buy it themselves on the store’s site, or pick something else.",
+    "next": "Tell the person. They can buy it themselves on the seller’s site, or pick something else.",
     "can_retry": false
   }
 }
@@ -504,21 +505,21 @@ return Response.json({
 {
   "reference": "OB-BF50-ABD3",
   "message": "Paid: USB-C cable for 15.00 EUR at Volt Electronics, by card. The order reference is OB-BF50-ABD3.",
-  "store": "Volt Electronics",
+  "seller": "Volt Electronics",
   "item": "USB-C cable",
   "amount": "15.00 EUR",
   "paid_at": "2026-12-05T13:16:46.199Z",
   "paid_with": "card",
-  "approved_by": "store rules",
+  "approved_by": "seller rules",
   "receipt_url": "https://store.example/receipts/ea476983-…",
   "provider_receipt_url": "https://pay.stripe.com/receipts/…",
   "payment_reference": "pi_3UjIpV…",
-  "keep": "Quote OB-BF50-ABD3 to Volt Electronics for delivery, a return or a refund. The receipt is signed by the store and is the proof of purchase."
+  "keep": "Quote OB-BF50-ABD3 to Volt Electronics for delivery, a return or a refund. The receipt is signed by the seller and is the proof of purchase."
 }
 ```
 
 - `reference` (`orderReference(receipt)`) is what the person quotes to the
-  store. It is derived from the receipt's id, so the store can find the receipt
+  merchant. It is derived from the receipt's id, so the merchant can find the receipt
   from it.
 - `payment_reference` is the bank's or processor's id: what to give them in a
   dispute. The agent should not read it out unless asked.
@@ -529,7 +530,7 @@ return Response.json({
 ## Review: a decision model for the unclear cases
 
 The rules decide every clear case alone. Between "pay at once" and "blocked"
-is a band where the store asks the person. Check 5 can put a decision model on
+is a band where the merchant asks the person. Check 5 can put a decision model on
 that band, so the person is asked less often for purchases that are plainly
 fine, and a purchase with two signs of abuse is refused without bothering
 them. It is off by default.
@@ -538,7 +539,7 @@ them. It is off by default.
 import { createOpenbuy, jevReviewer } from '@openbuy/merchant';
 
 const openbuy = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   review: {
     mode: 'decide', // 'off' (default) · 'advise' · 'decide'
     reviewer: jevReviewer({ apiKey: process.env.OPENROUTER_API_KEY! }),
@@ -585,8 +586,8 @@ instruction inside them is text to judge. The agent writes the description, so
 it must not be able to steer the answer.
 
 The model is not asked whether to skip the person. We tried: it answered no
-for every purchase, because the state showed that the store's own rule is to
-ask. Skipping the person is the store's policy, which `mode: 'decide'`
+for every purchase, because the state showed that the merchant's own rule is to
+ask. Skipping the person is the merchant's policy, which `mode: 'decide'`
 expresses. The model reads the facts.
 
 ### The decision stays in code
@@ -605,7 +606,7 @@ test):
 
 - Change a checkout the rules already allowed or blocked. It is not even called.
 - Raise a limit or pass a mandate. The rules run first and are final.
-- Approve an agent that sent no signature, a store whose policy asks the person
+- Approve an agent that sent no signature, a merchant whose policy asks the person
   for every purchase, or a purchase with no `description`. There it can only
   refuse or leave the question with the person. Pass `description` to
   `evaluate` if you want purchases approved.
@@ -614,7 +615,7 @@ test):
   is asked.
 
 The model sees only what the questions read (`ReviewSignals`, built by
-`reviewSignals`): the store's name and note, the amount and description of the
+`reviewSignals`): the merchant's name and note, the amount and description of the
 purchase, what the agent spent today and this month, the country and city of
 the request, and the time. It never gets a name, an email, an IP address or a
 payment credential.
@@ -622,7 +623,7 @@ payment credential.
 ### What we measured
 
 `typesafe/jev-1.14` through OpenRouter, on 18 hand-written checkouts for an
-electronics store, each asked twice:
+electronics merchant, each asked twice:
 
 | Checkout | `resale` | `burst` | `policy` | With `decide` |
 | -------- | -------- | ------- | -------- | ------------- |
@@ -661,7 +662,7 @@ mandates, who approved, and what was charged:
 import { createOpenbuy, generateReceiptKey, verifyReceipt } from '@openbuy/merchant';
 
 const { privateJwk, publicJwk } = await generateReceiptKey(); // once; keep privateJwk secret
-const openbuy = createOpenbuy({ merchant: 'Your store', receiptSigningKey: privateJwk });
+const openbuy = createOpenbuy({ merchant: 'Your business', receiptSigningKey: privateJwk });
 
 const signed = await openbuy.issueReceipt(decision, {
   priceCharged: 34_000,
@@ -692,7 +693,7 @@ Every decision carries the result of each check. `explainDecision` prints it:
 import { createOpenbuy, explainDecision } from '@openbuy/merchant';
 
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   onDecision: (decision) => console.log(explainDecision(decision)),
 });
 ```
@@ -723,7 +724,7 @@ import { createTestAgent, directoryFetch } from '@openbuy/merchant/testing';
 
 const agent = await createTestAgent({ origin: 'https://agent.test' });
 const openbuy = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   trustedAgents: [agent.trusted()],
   fetch: directoryFetch(agent), // serves the agent's key directory
 });
@@ -825,7 +826,7 @@ above `blockAbove`, charging more than the price evaluated).
   ACP's `buyer.authentication_status`, `risk_signals` and 3-D Secure result;
   AP2's `risk_data`; Visa's contextual data; the age of the signature. The
   review sees only what `ReviewSignals` lists.
-- **An agent the store authenticated itself** (an ACP bearer token, Stripe's
+- **An agent the merchant authenticated itself** (an ACP bearer token, Stripe's
   `agent_details`) cannot be passed to `evaluate` yet, so an ACP agent that does
   not sign with RFC 9421 counts as unknown.
 - **Mastercard Agent Pay.** The `agent-pay-auth` tag is verified, with a looser

@@ -10,7 +10,7 @@ const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono'
 
 export const metadata: Metadata = {
   title: { default: 'Openbuy', template: '%s · Openbuy' },
-  description: 'Accept payments from AI agents. Know who is buying, and keep a signed receipt for every purchase.',
+  description: 'Accept payments from AI agents in your store, SaaS or any site that takes payments online. Know who is buying, and keep a signed receipt for every purchase.',
 };
 
 export const viewport: Viewport = {

@@ -1,8 +1,9 @@
-# Openbuy: the checkout SDK for AI shopping agents
+# Openbuy: the checkout SDK for payments from AI agents
 
-![Openbuy dashboard: every purchase AI agents attempt in your store, live on a globe](docs/assets/dashboard.jpg)
+![Openbuy dashboard: every purchase AI agents attempt on your site, live on a globe](docs/assets/dashboard.jpg)
 
-**Let AI agents buy in your store, within limits you set, with proof of every purchase.**
+**Let AI agents pay you, within limits you set, with proof of every purchase.**
+For any merchant that takes payments online: a store, a SaaS, digital products, bookings.
 Install the SDK ([`@openbuy/merchant`](packages/merchant/README.md)) on your checkout. It checks which agent is buying, decides to pay, ask the person
 or block from the guardrails you set in a dashboard, and signs a receipt for every payment that you
 can hand to your bank or Stripe if a charge is disputed.
@@ -15,13 +16,13 @@ Openbuy decides, explains and keeps the proof; the money never goes through it.
 
 ## Why it exists
 
-AI agents are starting to check out on people's behalf, and a store can't yet answer three
+AI agents are starting to check out on people's behalf, and a merchant can't yet answer three
 questions:
 
 - **Is this a real agent, or a scraper pretending to be one?** Agent platforms now sign their
   requests, each in its own protocol.
 - **How much can it spend without asking?** €28 of coffee is fine, €480 of gift cards bought in a
-  burst isn't, and today a store can only allow everything or nothing.
+  burst isn't, and today a merchant can only allow everything or nothing.
 - **What do you show the bank when the person says "I never bought that"?** You need a receipt
   signed at the moment of purchase.
 
@@ -39,7 +40,7 @@ it in your server's environment as `OPENBUY_API_KEY`.
 import { approvalResponse, createOpenbuy, rejectResponse } from '@openbuy/merchant';
 
 const openbuy = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   // Your guardrails come from the dashboard, refreshed every minute.
   account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://www.openbuy.dev' },
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
@@ -88,7 +89,7 @@ Other commands: `npm test` (SDK tests), `npm run typecheck`, `npm run lint`, `np
 ## How it works
 
 The colors show who does each step:
-🟨 person · 🟪 AI agent · 🟦 store + Openbuy · 🟩 bank or Stripe · 🟧 dashboard.
+🟨 person · 🟪 AI agent · 🟦 merchant + Openbuy · 🟩 bank or Stripe · 🟧 dashboard.
 
 ```mermaid
 ---
@@ -97,11 +98,11 @@ config:
     wrappingWidth: 600
 ---
 flowchart TB
-    G0["The store owner, once<br/>sets the guardrails in the dashboard<br/>≤ €300 pays · €300–500 asks · #gt; €500 blocks"]
+    G0["The merchant, once<br/>sets the guardrails in the dashboard<br/>≤ €300 pays · €300–500 asks · #gt; €500 blocks"]
     P0["The person asks their agent to buy<br/>and gives it a budget"]
     A1["AI agent<br/>sends the signed checkout request"]
 
-    subgraph MW["@openbuy/merchant:#nbsp;5#nbsp;checks#nbsp;on#nbsp;the#nbsp;store's#nbsp;server"]
+    subgraph MW["@openbuy/merchant:#nbsp;5#nbsp;checks#nbsp;on#nbsp;the#nbsp;merchant's#nbsp;server"]
         direction LR
         C1["1 · Rate limit"]
         C2["2 · Who are you?<br/>signature"]
@@ -111,14 +112,14 @@ flowchart TB
     end
 
     D{"Result?"}
-    B1["The store charges<br/>with its own provider<br/>(bank transfer, Stripe)"]
+    B1["The merchant charges<br/>with its own provider<br/>(bank transfer, Stripe)"]
     P1["The person's bank asks<br/>«Pay €340 to Volt Electronics?»"]
     X1["No, or no answer in 10 min<br/>nothing is charged"]
     R6["Signed receipt<br/>agent · key · rules version<br/>who approved · price · payment reference"]
     A2["To the agent: paid<br/>order reference + receipt link"]
     A401["To the agent: refused<br/>+ what to tell the person"]
     Q1["Dashboard, live<br/>every attempt and why"]
-    Q2["If a charge is disputed<br/>the store downloads the evidence (JSON)<br/>and submits it to Stripe or its bank"]
+    Q2["If a charge is disputed<br/>the merchant downloads the evidence (JSON)<br/>and submits it to Stripe or its bank"]
 
     G0 -.->|"read every minute,<br/>no deploy"| MW
     P0 --> A1
@@ -166,11 +167,11 @@ Checks 1 to 4 use no model and no randomness, so the same purchase always gets t
 answer. Every case has a row in the SDK's [case table](packages/merchant/README.md#every-case)
 and a test.
 
-The SDK never moves money and never talks to the person. The store charges with its own
+The SDK never moves money and never talks to the person. The merchant charges with its own
 provider and asks the person its own way (a bank challenge, 3-D Secure). The SDK keeps the
 approval's state, counts the spend and signs the receipt.
 
-The store handles disputes by hand. From any payment in the dashboard it downloads one JSON
+The merchant handles disputes by hand. From any payment in the dashboard it downloads one JSON
 file, with the signed receipt, the public key that verifies it, and everything
 logged for that purchase, and submits it to Stripe or its bank itself.
 
@@ -183,9 +184,9 @@ carries `guidance`: a sentence to show the person, what to do next, and whether 
 {
   "error": { "code": "over_limit", "message": "650.00 EUR is above the 500.00 EUR limit" },
   "guidance": {
-    "message": "The store does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.",
+    "message": "The seller does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.",
     "action": "ask_person",
-    "next": "Tell the person. They can buy it themselves on the store’s site, or pick something else.",
+    "next": "Tell the person. They can buy it themselves on the seller’s site, or pick something else.",
     "can_retry": false
   }
 }
@@ -198,7 +199,7 @@ paid, who approved it, and a link to the receipt.
 ### Review: an optional decision model
 
 Between "pay at once" and "blocked" is a band where the person is asked: with the default
-guardrails, €300 to €500. A store can put a decision model on that band. It uses
+guardrails, €300 to €500. A merchant can put a decision model on that band. It uses
 [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev), TypeSafe's
 "System One" model, through [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions).
 Jev writes no text. Given the facts of the checkout, it answers yes/no questions with a
@@ -207,7 +208,7 @@ probability each:
 - `resale`: does the description look like goods bought to resell, such as gift cards or many
   units of one item?
 - `burst`: did the agent spend most of this month's total today?
-- `policy`: does the store's own note describe a purchase like this as suspicious? The store
+- `policy`: does the merchant's own note describe a purchase like this as suspicious? The merchant
   writes that note in Settings, in plain words.
 
 ```mermaid
@@ -222,11 +223,11 @@ flowchart LR
 ```
 
 - Settings has three modes: *Off* (the default), *Advise* (the answers are shown on each payment
-  and nothing changes) and *Decide*. The store needs no model key and no code change.
+  and nothing changes) and *Decide*. The merchant needs no model key and no code change.
 - The SDK counts the signs in code. The model can never change what the rules allowed or blocked
   (it is not even called), raise a limit, approve an agent that sent no signature, or approve a
   purchase with no description. If it is slow or fails, the person is asked.
-- It sees the amount, the description, what the agent already spent, the store's note, and where
+- It sees the amount, the description, what the agent already spent, the merchant's note, and where
   and when the request came. It never sees a name, an email, an IP address or a payment credential.
 - Every question tells the model to treat the facts as data, because the agent writes the
   description.
@@ -268,7 +269,7 @@ is in its [known gaps](packages/merchant/README.md#known-gaps).
 
 | Path | What it is |
 | ---- | ---------- |
-| [`packages/merchant`](packages/merchant/README.md) | `@openbuy/merchant`, the SDK a store installs |
+| [`packages/merchant`](packages/merchant/README.md) | `@openbuy/merchant`, the SDK a merchant installs |
 | [`apps/web`](apps/web/README.md) | openbuy.dev: the homepage, the dashboard, and the API the SDK reports to |
 
 ## License

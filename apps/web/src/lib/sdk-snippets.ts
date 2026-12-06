@@ -25,7 +25,7 @@ export async function POST(request: Request) {
 export const DEBUG_SNIPPET = `import { createOpenbuy, explainDecision } from '@openbuy/merchant';
 
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   onDecision: (decision) => console.log(explainDecision(decision)),
 });`;
 
@@ -34,7 +34,7 @@ import { createTestAgent } from '@openbuy/merchant/testing';
 
 const agent = await createTestAgent();
 const openbuy = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   trustedAgents: [agent.trusted({ keys: true })],
 });
 
@@ -46,7 +46,7 @@ const decision = await openbuy.evaluate(await agent.sign(request), { amount: 20_
 export const setupSnippet = (endpoint: string) => `import { createOpenbuy } from '@openbuy/merchant';
 
 export const openbuy = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   // Your guardrails come from the dashboard, and every decision shows up there.
   account: {
     apiKey: process.env.OPENBUY_API_KEY!,

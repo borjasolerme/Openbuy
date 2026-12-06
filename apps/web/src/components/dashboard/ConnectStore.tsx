@@ -20,7 +20,7 @@ export function ConnectStore() {
   return (
     <Stack gap="md">
       <Text size="sm" tone="secondary">
-        Your API key connects your store to this account. Put it in your server’s environment, never in browser code.
+        Your API key connects your server to this account. Put it in your server’s environment, never in browser code.
       </Text>
       <ApiKey />
       <CodeBlock label="Environment variable">{envSnippet(newKey ?? (keyHint ? maskedKey(keyHint) : 'ob_live_…'))}</CodeBlock>

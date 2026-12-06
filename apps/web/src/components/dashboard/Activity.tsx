@@ -38,7 +38,7 @@ export function Activity() {
           <Stack gap="xxs">
             <Text weight="medium">Log of every attempt</Text>
             <Text size="xs" tone="tertiary">
-              Every request your stores reported through the SDK, live. The globe shows the same log. Click one for
+              Every request your servers reported through the SDK, live. The globe shows the same log. Click one for
               its details.
             </Text>
           </Stack>
@@ -62,7 +62,7 @@ export function Activity() {
           ) : shown.length === 0 ? (
             <Text size="sm" tone="tertiary">
               {attempts.length === 0
-                ? 'No attempts yet. Connect your store with the code in the SDK tab.'
+                ? 'No attempts yet. Connect your checkout with the code in the SDK tab.'
                 : 'No attempts match this filter.'}
             </Text>
           ) : (

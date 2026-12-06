@@ -183,13 +183,13 @@ export function GuardrailsEditor() {
     setDraft(body.policy);
     setSaved(JSON.stringify(body.policy));
     setError(null);
-    setStatus('Saved to your account. Every store using your API key picks them up at its next refresh, within a minute.');
+    setStatus('Saved to your account. Every server using your API key picks them up at its next refresh, within a minute.');
   }
 
   return (
     <Stack gap="lg">
       <Text tone="secondary">
-        Change, add or remove your guardrails. They are saved to your account, and every store that uses the SDK with
+        Change, add or remove your guardrails. They are saved to your account, and every server that uses the SDK with
         your API key applies them, with no deploy.
       </Text>
 

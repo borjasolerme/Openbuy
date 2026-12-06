@@ -41,7 +41,7 @@ export function ApiKey() {
               Copy
             </Button>
             <Text size="sm" tone="success" role="status">
-              Copy it now: it is not shown again. Put it in your store’s OPENBUY_API_KEY.
+              Copy it now: it is not shown again. Put it in OPENBUY_API_KEY on your server.
             </Text>
           </Stack>
         </>
@@ -49,7 +49,7 @@ export function ApiKey() {
         <Code xstyle={styles.key}>{maskedKey(keyHint)}</Code>
       ) : (
         <Text size="sm" tone="secondary">
-          No key yet. Create one to connect your store.
+          No key yet. Create one to connect your checkout.
         </Text>
       )}
       {!keyHint ? (
@@ -59,7 +59,7 @@ export function ApiKey() {
       ) : confirming ? (
         <Stack gap="xs">
           <Text size="sm" tone="danger" role="alert">
-            The current key stops working at once. Your store needs the new one in OPENBUY_API_KEY.
+            The current key stops working at once. Your server needs the new one in OPENBUY_API_KEY.
           </Text>
           <Stack direction="row" gap="xs">
             <Button size="sm" onClick={() => void create()}>

@@ -32,7 +32,7 @@ export function StoreDashboard() {
               {store.name}
             </Heading>
             <Text size="sm" tone="secondary">
-              {store.city} store, last 24 hours
+              {store.city}, last 24 hours
             </Text>
           </Stack>
           <Stack direction="row" gap="xs" align="center" wrap>
