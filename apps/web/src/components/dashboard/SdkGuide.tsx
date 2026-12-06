@@ -54,9 +54,6 @@ export function SdkGuide() {
 
       <Step number={1} title="Install">
         <CodeBlock label="Install command">{INSTALL_SNIPPET}</CodeBlock>
-        <Text size="sm" tone="tertiary">
-          Not published to npm yet. Until then it lives in the repo under <Code>packages/merchant</Code>.
-        </Text>
       </Step>
 
       <Step number={2} title="Connect it to your account">

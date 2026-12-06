@@ -30,8 +30,9 @@ Openbuy answers the three on your own server, in one call, before you charge.
 
 ## Quickstart
 
-> `@openbuy/merchant` is not on npm yet. Until it is, build it from this repo
-> (`npm run build:sdk`) and depend on `packages/merchant`.
+```sh
+npm install @openbuy/merchant
+```
 
 Sign up at [openbuy.dev](https://www.openbuy.dev), create an API key in the dashboard (SDK tab), and put
 it in your server's environment as `OPENBUY_API_KEY`.
@@ -262,8 +263,7 @@ the checkout is done. One request can carry several.
 | [AP2](https://ap2-protocol.org/ap2/specification/) | Google | What did the person authorize? | Mandates applied as limits. Mandate chains from listed issuers are verified (signatures, delegation, binding hashes), checked against chains made by AP2's reference SDK |
 | [UCP](https://ucp.dev/specification/signatures/) | Google and partners | How is the checkout done, across platforms? | Checkout path read, AP2 mandates applied, request signatures verified with the key from the agent's UCP profile |
 
-Signatures can use Ed25519, ECDSA P-256 and P-384, or RSA keys. What the SDK does not cover yet
-is in its [known gaps](packages/merchant/README.md#known-gaps).
+Signatures can use Ed25519, ECDSA P-256 and P-384, or RSA keys.
 
 ## Repository
 
