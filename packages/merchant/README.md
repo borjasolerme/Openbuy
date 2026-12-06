@@ -340,7 +340,7 @@ Only agents you list are accepted:
 
 ```ts
 createOpenbuy({
-  merchant: 'Demo store',
+  merchant: 'Your store',
   trustedAgents: [
     // Sends Signature-Agent: keys come from https://chatgpt.com/.well-known/http-message-signatures-directory
     { name: 'chatgpt.com', origin: 'https://chatgpt.com' },
@@ -399,7 +399,7 @@ Pass mandates you obtained yourself with `evaluate(request, { mandates })`.
 ```ts
 createOpenbuy({
   merchant: 'Your store',
-  mandateIssuers: [{ name: 'Demo wallet', keys: [{ kty: 'EC', crv: 'P-256', x: '…', y: '…' }] }],
+  mandateIssuers: [{ name: 'Your wallet', keys: [{ kty: 'EC', crv: 'P-256', x: '…', y: '…' }] }],
 });
 ```
 
@@ -661,7 +661,7 @@ mandates, who approved, and what was charged:
 import { createOpenbuy, generateReceiptKey, verifyReceipt } from '@openbuy/merchant';
 
 const { privateJwk, publicJwk } = await generateReceiptKey(); // once; keep privateJwk secret
-const openbuy = createOpenbuy({ merchant: 'Demo store', receiptSigningKey: privateJwk });
+const openbuy = createOpenbuy({ merchant: 'Your store', receiptSigningKey: privateJwk });
 
 const signed = await openbuy.issueReceipt(decision, {
   priceCharged: 34_000,
@@ -692,7 +692,7 @@ Every decision carries the result of each check. `explainDecision` prints it:
 import { createOpenbuy, explainDecision } from '@openbuy/merchant';
 
 createOpenbuy({
-  merchant: 'Demo store',
+  merchant: 'Your store',
   onDecision: (decision) => console.log(explainDecision(decision)),
 });
 ```
@@ -723,7 +723,7 @@ import { createTestAgent, directoryFetch } from '@openbuy/merchant/testing';
 
 const agent = await createTestAgent({ origin: 'https://agent.test' });
 const openbuy = createOpenbuy({
-  merchant: 'Demo store',
+  merchant: 'Your store',
   trustedAgents: [agent.trusted()],
   fetch: directoryFetch(agent), // serves the agent's key directory
 });

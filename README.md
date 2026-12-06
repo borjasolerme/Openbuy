@@ -27,24 +27,13 @@ questions:
 
 Openbuy answers the three on your own server, in one call, before you charge.
 
-## See it
-
-The person asks their agent to buy. Above the store's limit for paying at once, the person's bank
-asks them first, and nothing is charged until they say yes. After the payment the agent gives them
-an order reference and a link to a receipt signed by the store.
-
-<p align="center">
-  <img src="docs/assets/agent-approval.jpg" width="49%" alt="The shopping agent asks the person's bank to approve a €340 payment" />
-  <img src="docs/assets/agent-paid.jpg" width="49%" alt="After the approval, the agent confirms the payment with an order reference and a receipt link" />
-</p>
-
-The screenshots come from the demo in this repo, with real sandbox payments in Stripe test mode and
-the Open Bank Project sandbox.
-
 ## Quickstart
 
 > `@openbuy/merchant` is not on npm yet. Until it is, build it from this repo
 > (`npm run build:sdk`) and depend on `packages/merchant`.
+
+Sign up at [openbuy.dev](https://www.openbuy.dev), create an API key in the dashboard (SDK tab), and put
+it in your server's environment as `OPENBUY_API_KEY`.
 
 ```ts
 import { approvalResponse, createOpenbuy, rejectResponse } from '@openbuy/merchant';
@@ -52,7 +41,7 @@ import { approvalResponse, createOpenbuy, rejectResponse } from '@openbuy/mercha
 const openbuy = createOpenbuy({
   merchant: 'Your store',
   // Your guardrails come from the dashboard, refreshed every minute.
-  account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://your-openbuy-endpoint' },
+  account: { apiKey: process.env.OPENBUY_API_KEY!, endpoint: 'https://www.openbuy.dev' },
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
 });
 
@@ -71,42 +60,26 @@ It uses only web-standard `Request` and `Response`, so it runs in Next.js, Hono,
 Without an account, pass your guardrails in code with `policy: definePolicy({ … })`. The full reference is
 the [SDK README](packages/merchant/README.md).
 
-## Try the demo
+## Run the dashboard yourself
 
-Needs Node.js 22 or later.
+The dashboard at openbuy.dev is the app in [`apps/web`](apps/web/README.md). To run your own, you need
+Node.js 22 or later and a Postgres database ([Neon](https://neon.com) in production).
 
 ```sh
 npm install
-cp .env.example demo/.env.local   # then fill it in (below)
-npm run dev                       # http://localhost:3000
+cp .env.example apps/web/.env.local   # then fill it in (below)
+npm run db:migrate                    # creates the tables
+npm run dev                           # http://localhost:3000
 ```
-
-Log in with the demo account (`demo@openbuy.dev` / `openbuy-demo`, also on the login page). Then:
-
-1. Open `/agent` and ask the agent to buy something. It has a €1,000 wallet and four stores:
-
-   | Store | Pays with | Over €300 |
-   | ----- | --------- | --------- |
-   | Northwind Books, Green Market | [Open Bank Project](https://apiexplorer-ii-sandbox.openbankproject.com) sandbox transfer | Nothing moves until the person says yes |
-   | Volt Electronics, Trailhead Outdoor | [Stripe](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method) test mode | The card is held, then captured on yes or released on no |
-
-   Try *"Buy coffee beans and a USB-C cable"* (paid at once), *"Buy the noise-cancelling
-   headphones"* (€340: your bank asks you, the code is `123`) and *"Buy the mountain bike"*
-   (€1,200, over the €500 limit: blocked, and the agent explains why).
-2. Open `/dashboard` next to it. Every attempt lands on the globe and in Activity, from your
-   real location, and changes color when you answer the bank.
-3. Change a guardrail, ask the agent again, and watch the decision follow.
-
-The keys go in `demo/.env.local`, which git ignores:
 
 | Variable | For | Where to get it |
 | -------- | --- | --------------- |
-| `OPENROUTER_API_KEY` | The agent, and the decision model | [openrouter.ai](https://openrouter.ai/keys) |
-| `STRIPE_SECRET_KEY` | The card stores | Your Stripe sandbox, test mode (`sk_test_…`) |
-| `OBP_CONSUMER_KEY`, `OBP_USERNAME`, `OBP_PASSWORD` | The bank stores | [OBP sandbox portal](https://apisandbox-portal.openbankproject.com/consumers/register), then run `npm run obp:setup -w @openbuy/demo` once |
+| `DATABASE_URL` | Accounts, guardrails, reported decisions | Your Postgres connection string |
+| `BETTER_AUTH_SECRET` | Signing the login sessions | `openssl rand -base64 32` |
+| `BETTER_AUTH_URL` | The app's own address | `http://localhost:3000` locally |
+| `OPENROUTER_API_KEY` | The decision model (optional) | [openrouter.ai](https://openrouter.ai/keys) |
 
 Other commands: `npm test` (SDK tests), `npm run typecheck`, `npm run lint`, `npm run build`.
-The app's routes and internals are in [demo/README.md](demo/README.md).
 
 ---
 
@@ -294,8 +267,7 @@ is in its [known gaps](packages/merchant/README.md#known-gaps).
 | Path | What it is |
 | ---- | ---------- |
 | [`packages/merchant`](packages/merchant/README.md) | `@openbuy/merchant`, the SDK a store installs |
-| [`demo`](demo/README.md) | The Next.js app: dashboard, platform API the SDK reports to, the shopping agent on `/agent` and the stores it buys from |
-| `demo/agent` | A small command-line agent ([Mastra](https://mastra.ai)), unsigned |
+| [`apps/web`](apps/web/README.md) | openbuy.dev: the homepage, the dashboard, and the API the SDK reports to |
 
 ## License
 

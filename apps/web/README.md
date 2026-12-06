@@ -1,0 +1,260 @@
+# Openbuy web app
+
+[openbuy.dev](https://www.openbuy.dev): the homepage, sign-up and login, the
+dashboard where a store sets its guardrails and watches what agents do, and
+the API the SDK talks to. Next.js 16 on Vercel, Postgres on Neon, sign-in with
+[Better Auth](https://better-auth.com).
+
+Run it from the repo root (setup in the [root README](../README.md#run-the-dashboard-yourself)).
+The SDK is documented in its own [README](../packages/merchant/README.md).
+
+## Routes
+
+| Route | Access | What |
+| ----- | ------ | ---- |
+| `/` | Public | Homepage: the hero with the SDK install line, and three feature sections |
+| `/login`, `/signup` | Signed out | Forms. Signed-in users go to the dashboard |
+| `/dashboard` | Signed in | The product, in five tabs (below). `src/proxy.ts` sends everyone else to `/login` |
+| `/api/auth/*` | Public | Better Auth: sign-up, login, logout, session |
+| `GET /api/v1/policy` | API key or session | The guardrails. With the key (the SDK), also the store name and review setting |
+| `PUT /api/v1/policy` | Session | Save the guardrails. Stores pick them up at their next refresh |
+| `POST /api/v1/policy/preview` | Session | Check a draft without saving it, so the editor can show mistakes |
+| `POST`, `GET /api/v1/events` | API key | Decisions and approvals reported by the SDK |
+| `POST /api/v1/review` | API key | `{ signals }` → `{ model, answers }`: the decision model for an unclear checkout, asked by the SDK when Settings switch it on |
+| `GET /api/v1/attempts` | Session | The latest attempts, built from the events |
+| `GET /api/v1/attempts/stream` | Session | New and updated attempts, live (Server-Sent Events) |
+| `GET /api/v1/attempts/{attemptId}` | Session | Every event reported for one attempt |
+| `GET`, `PUT /api/v1/account` | Session | Settings: store profile, decision model, connection |
+| `POST /api/v1/account/key` | Session | Create or replace the API key. The key is in this response only |
+
+**The dashboard's tabs** (`/dashboard#globe`, `#activity`, `#guardrails`, `#sdk`, `#settings`):
+
+| Tab | What |
+| --- | ---- |
+| Globe | Every attempt on a 3D globe, 24-hour totals and the latest attempts |
+| Activity | The log of every attempt, with filters |
+| Guardrails | Change, add or remove the account's guardrails, and save them |
+| SDK | The API key, how to add the SDK, and what it follows from each protocol |
+| Settings | Store name and location, decision model, API key, SDK connection, account |
+
+## Data
+
+Postgres, through one `pg` pool (`src/lib/db.ts`) shared by Better Auth and
+the platform:
+
+| Table | What |
+| ----- | ---- |
+| `user`, `session`, `account`, `verification`, `rateLimit` | Better Auth's own: users, sessions (an httpOnly cookie), password hashes, login rate limits |
+| `openbuy_account` | One per user: the API key's hash and last 4 characters, store profile, decision model, guardrails, last SDK contact |
+| `openbuy_event` | Every decision and approval the stores reported, as sent |
+
+`npm run db:migrate` creates or updates them: Better Auth's migration first,
+then [`db/schema.sql`](db/schema.sql). Both can run again safely.
+
+**Who can do what.** A store's server sends the account's API key; the
+platform keeps only its SHA-256 hash, so a database leak does not leak keys.
+The key can read the guardrails and report events, not change the guardrails.
+The dashboard uses the session cookie, and every route that takes it reads
+the account from the session, never from the request.
+
+**Not built yet:** email verification and password reset (they need an email
+provider), and deleting an account from the dashboard.
+
+## Dashboard: the globe
+
+The dashboard's Globe tab shows every attempt on the signed-in person's store on a 3D globe
+(three.js), with an arc from where the agent's request came from to the store,
+colored by result (paid, needs OK, blocked, rejected), plus 24-hour totals and
+the latest attempts. It updates live over Server-Sent Events.
+
+How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
+
+- **Three layers:** a semi-transparent ocean sphere with a fresnel rim and a
+  halo, twinkling land dots, and animated arcs with landing rings.
+- **Dot placement:** a Fibonacci (sunflower) spiral via `setFromSphericalCoords`,
+  so dots don't bunch up at the poles.
+- **Country mapping:** `public/globe/countries.png` encodes a country id in each
+  land pixel (`id = R * 256 + G`, `B = 255` marks land). The scene reads it with
+  `getImageData`, tags every dot with its country, and animates countries as a
+  group: those with attempts glow, and pulse when a new one arrives.
+- **Performance:** renders with `setAnimationLoop` only while the globe is on
+  screen and the tab is visible, antialias off and pixel ratio capped at 2,
+  resizes batched per frame. three.js loads in its own chunk, only on the
+  dashboard. Reduced motion turns off rotation and arc animation.
+- **Theme:** colors come from design tokens (read from hidden swatches), so the
+  globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
+
+**Data.** Everything on the globe and in Activity is what the account's stores
+reported through the SDK (`POST /api/v1/events`), kept in the `openbuy_event`
+table. `lib/activity.ts` turns those events into attempts: each decision is
+one attempt, with what was bought (`evaluate`'s `description`) and where the
+request came from (`evaluate`'s `location`, which the store reads from its
+CDN's geolocation headers). A report without a location is drawn from the
+store's own city.
+
+**Live.** The dashboard loads the latest 500 attempts, then opens
+`/api/v1/attempts/stream` (Server-Sent Events) from the last event it got. A
+store's report can reach any server instance, so the stream reads the
+database for new events every 1.5 seconds. It closes after 4 minutes, before
+the function's time limit, and the browser reconnects from the last event id.
+
+**An arc per state.** A purchase that needs the person's OK flies once in the
+"needs OK" color; when the answer arrives it flies again in the final color
+(paid, or refused), and the totals move with it (`currentOutcome`). An approval
+nobody answered within 10 minutes is shown as expired.
+
+To regenerate the country map (Natural Earth, public domain):
+
+```sh
+cd apps/web
+curl -sLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson
+node scripts/build-globe-map.mjs ne_110m_admin_0_countries.geojson
+```
+
+## Dashboard: payment details
+
+The Globe and Activity tabs share one live attempt log (`AttemptsProvider`)
+with every decision the SDK reports (browse, cart and checkout). The Globe tab shows the latest 12 with a link to
+Activity, which lists them all with filters (Paid, Waiting for OK, Refused;
+they don't overlap). A payment and its updates, such as the person's answer,
+show up in both tabs at once. The globe and the totals count checkouts only.
+
+Click any payment, in the globe's log or in Activity, to open its details:
+
+- **Buyer:** who the purchase was for (name and email), as the store or the
+  agent sent it. An agent's claim isn't verified, and the panel says so.
+- **Agent:** its name, whether it was verified and with which protocol, and the
+  domain that signed (`Signature-Agent`).
+- **Decision:** why (reason, refusal code), the guardrails version, and every
+  check that ran (rate limit, identity, stage, guardrails), passed or failed.
+- **Request:** time, where it came from, the attempt id.
+- **Answer:** the person's answer for "needs OK" payments, live.
+- **Logs:** View or Download JSON with the summary and every event the store's
+  SDK reported for that attempt (`GET /api/v1/attempts/[attemptId]`). Payment
+  tokens are never included. The signed receipt stays with the store, which
+  serves it to the shopper.
+
+The buyer comes from the SDK: `evaluate({ buyer })` for a store's signed-in
+customer, else the `buyer` an agent sends (ACP's shape or `{ name, email }`).
+
+## Dashboard: settings
+
+The dashboard's Settings tab:
+
+- **Store:** name and location (a city from a short list). The SDK gets the
+  name with the guardrails (`store.name` in `GET /api/v1/policy`), within a
+  minute and with no deploy, and uses it for approval prompts and receipts
+  (`openbuy.merchantName()`). The globe uses the name and the city.
+- **Decision model (optional):** Off, Advise or Decide, for the checkouts the
+  guardrails send to the person (see
+  [Review](../README.md#review-an-optional-decision-model)). The SDK gets it with the
+  guardrails (`review.mode`), and asks Openbuy's model at
+  `POST /api/v1/review`. The card shows which model answers on this server.
+- **API key:** create or replace. Openbuy stores only its SHA-256 hash, so the
+  full key is shown once, when it is created; after that the dashboard shows
+  its last 4 characters. Replacing it stops the old key at once, so the store
+  needs the new one in `OPENBUY_API_KEY`.
+- **SDK connection:** when a store using the key last read the guardrails and
+  last reported a decision. Only reads with the API key count.
+- **Account:** ID, email, created.
+
+API: `GET`/`PUT /api/v1/account` and `POST /api/v1/account/key` with the session; `POST /api/v1/review` with the key.
+
+## Look
+
+Styled only with [StyleX](https://stylexjs.com). The base is Grok Bot
+([grok.com/product/bot](https://grok.com/product/bot)) in a light and a dark
+theme, with ElevenLabs' signature color as an accent. Page backgrounds stay
+flat, like Grok.
+
+## Light and dark
+
+Light is the default and dark follows the system setting
+(`prefers-color-scheme`), so every color, theme-dependent gradient and shadow
+token has a `default` (light) and a `[DARK]` value in `tokens.stylex.ts`. The
+moon/sun button in the header (`ThemeToggle`) picks one explicitly: it puts the
+`lightTheme` or `darkTheme` class from `themes.ts` on `<html>` and saves the
+choice in `localStorage`. A small inline script in the root layout applies the
+saved theme before first paint, so there is no flash.
+
+`themes.ts` repeats the light and dark values of the tokens, because StyleX
+only accepts static values in `createTheme`. Change both files together.
+
+## Components
+
+Import from `@/components/ui`:
+
+| Component       | What                                                                    |
+| --------------- | ----------------------------------------------------------------------- |
+| `Button`        | primary, secondary, ghost; 32/36/40px; renders `<Link>` with `href`      |
+| `Card`          | solid, panel, glass, outline, glow                                      |
+| `CodeBlock`     | scrollable block of code                                                |
+| `Checkbox`      | checkbox with label and hint                                            |
+| `LogoMark`      | the Openbuy orb                                                         |
+| `Tag`           | Grok metadata chip                                                      |
+| `Field`, `Input`| label, hint, error, a11y wiring                                         |
+| `Badge`         | neutral, accent, success, warning, danger, glow                         |
+| Typography      | `Heading`, `Text`, `Lead`, `Kicker`, `Eyebrow`, `GradientText`, `Code`  |
+| Layout          | `Container`, `Stack`, `Divider`, `Rule` (hairline + tick)               |
+
+## Tokens
+
+All tokens live in [`src/styles/tokens.stylex.ts`](src/styles/tokens.stylex.ts):
+
+| Group | Contents |
+| --- | --- |
+| `colors` | canvas/surfaces, translucent fills, hairline borders, text tiers, accent and status |
+| `hues` | key colors of each mesh palette, for small solid accents |
+| `gradients` | five mesh gradients (`meshLavender`, `meshEmber`, `meshDusk`, `meshMoss`, `meshPearl`), `grain`, `iridescent`, gradient border, eased `scrim`, Grok spotlight/sheen, eased fade |
+| `radii`, `space`, `sizes` | shape, 4px spacing grid, control/container sizes |
+| `fonts`, `fontSizes`, `fontWeights`, `lineHeights`, `tracking` | Geist / Geist Mono type scale |
+| `shadows`, `blurs`, `motion` | elevation, glass/glow blur, durations and easings |
+| `media` | breakpoints and reduced motion (`defineConsts`, since CSS variables can't be used in `@media`) |
+
+Grok values come from rendering grok.com/product/bot and reading computed
+styles. **Light:** canvas `#f8f8f6`, header `rgba(248, 248, 246, 0.92)` over
+`blur(12px)`, text `#0a0a0a`, muted text `#7d8187`, hairlines `#e9e9e7`,
+feature panels `#f1f1ef` (28px radius) holding `#fdfdfc` cards (16px, a 1px
+`#e9e9e7` ring), black `#0a0a0a` pill buttons with `#fdfdfc` text, secondary
+buttons with a 12% ring. **Dark:** canvas `#131211`, cards `#181716` (28px
+radius, 28px padding, no border), nested panels `#201f1d` (12px, 1px `#2b2927`
++ soft shadow). **Both:** buttons
+36px / 14px / weight 550 / -0.2px, secondary buttons with a 12% white ring,
+nav links 32px at 60% white, a 57px header at `rgba(19,18,17,.92)` over
+`blur(12px)`, headings 68/52/34/24px at 525 or 500, 13px section labels under
+a hairline with an 8px white tick, and chat bubbles (`#ecece8` user, 6% white
+agent, 16px radius).
+
+ElevenLabs values come from rendering elevenlabs.io: the mesh palettes are
+colors sampled from their orbs and gradient panels, and the grain and ring
+mirror how those are built (a noise texture at 50% with
+`mix-blend-mode: overlay`, plus a hairline inset ring). Their meshes are
+painted raster images; here they are layered CSS radial gradients, and the
+grain is an inline SVG `feTurbulence` filter, so no assets are copied. The
+scrim reuses their eased gradient curve.
+
+Both sites use proprietary fonts, so this uses Geist instead.
+
+## StyleX rules
+
+- Tokens only in `tokens.stylex.ts`, via `stylex.defineVars`.
+- Components use `stylex.create` + `{...stylex.props(...)}`. No CSS modules,
+  Tailwind or inline styles. The only stylesheet is `src/app/stylex.css`
+  (a tiny reset in a lower cascade layer, plus the `@stylex;` directive).
+- Borders are always `borderWidth` + `borderStyle` + `borderColor` (or the
+  per-side longhands). `@stylexjs/valid-shorthands` fails lint on `border`.
+- Components take an `xstyle` prop for overrides:
+  `<Button xstyle={styles.wide} />`.
+
+## Setup notes
+
+- StyleX compiles through Babel (`babel.config.js`) and its PostCSS plugin
+  (`postcss.config.js`), as in StyleX's official Next.js example.
+  Turbopack picks up the Babel config automatically.
+- StyleX emits `:hover` rules after `:disabled` rules, so disabled controls use
+  `pointer-events: none` instead of overriding every hover color.
+- Grain uses `mix-blend-mode: overlay`, which keeps black black, so it only
+  textures color.
+- `effects.glowBorder` uses `backgroundClip: 'padding-box, border-box'`. This is
+  valid CSS, but the StyleX lint rule only accepts one keyword, so that single
+  line has an eslint-disable comment.

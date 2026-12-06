@@ -5,7 +5,7 @@
  * @example
  * const agent = await createTestAgent({ origin: 'https://agent.test' });
  * const openbuy = createOpenbuy({
- *   merchant: 'Demo store',
+ *   merchant: 'Your store',
  *   trustedAgents: [agent.trusted()],
  *   fetch: directoryFetch(agent),
  * });
