@@ -7,7 +7,9 @@ version may include breaking changes.
 
 ## Unreleased
 
-Nothing has been published to npm yet. This is what the first release will contain.
+## 0.1.0 - 2026-12-06
+
+The first release on npm.
 
 ### Fixed
 
