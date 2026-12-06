@@ -741,18 +741,21 @@ SDK verifies (`'ed25519'`, `'es256'`, `'es384'`, `'rsa-pss-sha512'`,
 
 ## Releasing
 
-GitHub Actions publishes each version ([release.yml](../../.github/workflows/release.yml))
+GitHub Actions stages each version on npm ([release.yml](../../.github/workflows/release.yml))
 with npm trusted publishing: no npm token is stored, and every version carries a
 provenance statement that links it to the commit it was built from (shown on its
-npm page).
+npm page). A maintainer then approves it with 2FA, and only then is it public.
 
 1. Move the changelog's Unreleased entries under the new version, and set
    `version` in `package.json`. Merge to `main`.
 2. Tag that commit and push the tag:
    `git tag merchant-v0.2.0 && git push origin merchant-v0.2.0`.
 
+3. When the workflow is done, approve the staged version on npmjs.com
+   (your avatar → Staged Packages → Approve), which asks for your 2FA code.
+
 The workflow checks that the tag matches the version, runs the build, typecheck
-and tests, and publishes. A plain `npm publish` from a laptop fails on purpose:
+and tests, and stages it. A plain `npm publish` from a laptop fails on purpose:
 `publishConfig.provenance` only works in CI.
 
 ## Extending it

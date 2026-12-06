@@ -1,7 +1,12 @@
-# Publish @openbuy/merchant to npm when a tag like `merchant-v0.2.0` is pushed.
+# Stage @openbuy/merchant on npm when a tag like `merchant-v0.2.0` is pushed.
+#
+# The version is staged, not published: a maintainer approves it with 2FA on
+# npmjs.com (Staged Packages) or with `npm stage approve <id>`, and only then
+# does it go public. Even someone who controls this workflow can't publish
+# without that approval.
 #
 # npm trusted publishing: GitHub proves to npm which repo and workflow is
-# publishing (OIDC), so no npm token is stored here, and npm attaches a
+# staging (OIDC), so no npm token is stored here, and npm attaches a
 # provenance statement that links the package to this commit.
 #
 # The very first release needs a token (trusted publishing is set up on a
@@ -30,8 +35,8 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false # never reuse a cache in a release build
 
-      # Trusted publishing needs npm 11.5.1 or later.
-      - run: npm install -g npm@^11.5.1
+      # Staged publishing needs npm 11.15.0 or later.
+      - run: npm install -g npm@^11.15.0
 
       - name: The tag matches the package version
         run: |
@@ -46,6 +51,6 @@ jobs:
       - run: npm run typecheck -w @openbuy/merchant
       - run: npm test -w @openbuy/merchant
 
-      - run: npm publish -w @openbuy/merchant
+      - run: npm stage publish -w @openbuy/merchant
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
