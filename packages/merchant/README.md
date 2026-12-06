@@ -8,8 +8,7 @@ allow it, ask the person first, or reject it. It works the same way whichever
 agent protocol the request uses.
 
 > **Status:** early. The checks, signature verification, approvals and receipts
-> work and are tested. Payments are yours to make. See [Known gaps](#known-gaps)
-> before relying on it. Not published to npm yet.
+> work and are tested. Payments are yours to make.
 
 ## Install
 
@@ -292,8 +291,7 @@ model.
 
 The same information is exported as `PROTOCOLS`, with the parts of each
 protocol the SDK follows (`follows`) and the parts it doesn't yet (`gaps`), so
-you can show it in your own docs or admin. [Known gaps](#known-gaps) lists the
-second group.
+you can show it in your own docs or admin.
 
 **One verifier for three protocols.** Web Bot Auth, Visa TAP and Mastercard
 Agent Pay are all [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421.html)
@@ -795,61 +793,6 @@ above `blockAbove`, charging more than the price evaluated).
 - **Call `recordSpend`** after each successful payment, or the daily and monthly limits never fill.
 - **Version your policy.** `policy.version` is written on every decision and
   receipt, so you can tell later which rules decided.
-
-## Known gaps
-
-- **AP2 mandates signed with a certificate (`x5c`) are not verified.** AP2's
-  reference SDK accepts an X.509 chain as the first token's signer. The SDK
-  does not validate certificates, so it reads such a chain with
-  `verified: false`, as it does one from an issuer you don't list.
-- **Visa body objects are bound, not verified.** `agenticConsumer` and
-  `agenticPaymentContainer` must repeat the HTTP signature's `nonce` and key,
-  but their own signatures are not checked, and what they carry (the consumer's
-  id token, country, device data, card metadata) is not read. Visa's
-  [specification](https://developer.visa.com/docs/trusted-agent-protocol/trusted-agent-protocol-specifications)
-  leaves a mismatch in the consumer object to the merchant; the SDK refuses it.
-- **Key directory and UCP profile responses are not signature-checked.** They
-  are trusted because they come over HTTPS from an origin or profile URL you
-  listed.
-- **ACP.** Its own `Signature` and `Timestamp` headers are not verified. There
-  is no 409 answer while the first request with a key is still in flight, and
-  no order webhooks. `Idempotency-Key` replays are handled for decisions;
-  replaying your own HTTP response for a repeated key is still yours.
-- **AP2 constraints** other than amount range, budget, allowed merchants and
-  allowed payees are ignored: line items, execution date, recurrence, allowed
-  instruments. The merchant's own AP2 duties (signing the checkout, returning
-  receipts) are not implemented.
-- **Web Bot Auth.** The SDK follows the string and dictionary forms of
-  `Signature-Agent`; the current draft is
-  [draft-ietf-webbotauth-httpsig-protocol](https://datatracker.ietf.org/wg/webbotauth/documents/).
-- **Signals the SDK does not read yet**, which a decision model could use:
-  ACP's `buyer.authentication_status`, `risk_signals` and 3-D Secure result;
-  AP2's `risk_data`; Visa's contextual data; the age of the signature. The
-  review sees only what `ReviewSignals` lists.
-- **An agent the merchant authenticated itself** (an ACP bearer token, Stripe's
-  `agent_details`) cannot be passed to `evaluate` yet, so an ACP agent that does
-  not sign with RFC 9421 counts as unknown.
-- **Mastercard Agent Pay.** The `agent-pay-auth` tag is verified, with a looser
-  profile than Mastercard's
-  [guide](https://developer.mastercard.com/merchant-cloud/documentation/tutorials-and-guides/agentic-commerce-guide/21/)
-  now describes (`@authority` and `@path`, a nonce, at most 8 minutes): the SDK
-  accepts `@authority` or `@target-uri` and up to 24 hours. Tighten it with
-  `signatureProfiles` until the default changes. The signature Mastercard
-  describes over the payment data is not verified, and its agentic token is not
-  read. Registering an agent needs Mastercard onboarding: there is no public API.
-- **Visa** has not published its final key directory URL. Set `directoryUrl`
-  or `keys` on the trusted agent.
-- **Visa TAP's `rsa-pss-sha256`** is not accepted: the SDK takes RSA-PSS as
-  `rsa-pss-sha512`, the name RFC 9421 registers. Neither is the non-standard
-  `keyId` spelling Visa's sample agent uses.
-- **A mandate's total budget** is applied as the monthly limit, not tracked per mandate.
-- **Limits are per agent, not per person.** The SDK doesn't know which customer
-  an agent acts for yet, so one agent's spend is one bucket.
-- **ECDSA and RSA keys and UCP signatures have no dedicated tests yet.** The
-  test agent can sign with each (`key`, `ucp: true`), but no test does yet.
-- **Not tested with live agent traffic.** The tests use the SDK's own test
-  agent and, for AP2, chains made by AP2's reference SDK.
-- **Not published to npm yet.**
 
 ## Design practices
 
