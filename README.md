@@ -296,3 +296,7 @@ is in its [known gaps](packages/merchant/README.md#known-gaps).
 | [`packages/merchant`](packages/merchant/README.md) | `@openbuy/merchant`, the SDK a store installs |
 | [`demo`](demo/README.md) | The Next.js app: dashboard, platform API the SDK reports to, the shopping agent on `/agent` and the stores it buys from |
 | `demo/agent` | A small command-line agent ([Mastra](https://mastra.ai)), unsigned |
+
+## License
+
+[MIT](LICENSE)
