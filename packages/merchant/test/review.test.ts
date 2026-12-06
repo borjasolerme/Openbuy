@@ -344,9 +344,9 @@ describe('guidance: what the store tells the agent', () => {
     const { decision } = await decide(money(650));
     const body = await rejectResponse(decision as RejectDecision).json();
     expect(body.guidance).toEqual({
-      message: 'The store does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.',
+      message: 'The seller does not let an agent make this purchase: 650.00 EUR is above the 500.00 EUR limit.',
       action: 'ask_person',
-      next: 'Tell the person. They can buy it themselves on the store’s site, or pick something else.',
+      next: 'Tell the person. They can buy it themselves on the seller’s site, or pick something else.',
       can_retry: false,
     });
   });
@@ -403,11 +403,11 @@ describe('confirmation: what the person is told after paying', () => {
     expect(confirmation.reference).toBe(orderReference(receipt.receipt));
     expect(confirmation).toMatchObject({
       message: `Paid: Mediterranean cookbook for 35.00 EUR at Northwind Books, by bank transfer. The order reference is ${confirmation.reference}.`,
-      store: 'Northwind Books',
+      seller: 'Northwind Books',
       item: 'Mediterranean cookbook',
       amount: '35.00 EUR',
       paid_with: 'bank transfer',
-      approved_by: 'store rules',
+      approved_by: 'seller rules',
       receipt_url: 'https://store.test/receipt/1',
       payment_reference: '2c28f79e-be01-4734-b493-4fb37c5f16f7',
     });
@@ -419,7 +419,7 @@ describe('confirmation: what the person is told after paying', () => {
     const confirmation = confirmationFor(await paid(money(340), true));
     expect(confirmation.approved_by).toBe('person');
     expect(confirmation.receipt_url).toBeUndefined();
-    expect(confirmation.keep).toContain('ask the store for it');
+    expect(confirmation.keep).toContain('ask the seller for it');
   });
 
   it('the item is part of the signed receipt', async () => {

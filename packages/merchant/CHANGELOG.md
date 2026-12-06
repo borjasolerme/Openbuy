@@ -23,7 +23,7 @@ The first release on npm.
   would send to the person. `review: { mode, reviewer, policy }` with modes
   `off`, `advise` and `decide`. The model answers yes/no questions with a
   probability each (`REVIEW_QUESTIONS`: `resale`, `burst`, and `policy` when
-  the store wrote a note on what looks suspicious). `reviewVerdict()` counts
+  the merchant wrote a note on what looks suspicious). `reviewVerdict()` counts
   the signs: none pays without asking, one asks the person, two refuse.
   `jevReviewer()` calls TypeSafe's Jev through OpenRouter's Decisions API or
   TypeSafe's own, and the signals are built by `reviewSignals()`. With an
@@ -33,7 +33,7 @@ The first release on npm.
 - Confirmation for the person: `confirmationFor(receipt)` gives a short order
   reference (`orderReference`), the amount, how it was paid, who approved it
   and the receipt links, for the agent to relay after a payment. The receipt
-  now carries the item (`description`), and reported decisions the store's name
+  now carries the item (`description`), and reported decisions the merchant's name
   (`store`).
 - Guidance for the agent: `guidanceFor(decision)` and
   `approvalGuidance(approval)` say what to tell the person, what to do next and
@@ -45,7 +45,7 @@ The first release on npm.
 - `account` option: read the guardrails from an Openbuy account (cached,
   refreshed every minute, falling back to `policy` when Openbuy is unreachable)
   and report each decision and approval to its dashboard.
-- `merchantName()`: the store name set in the Openbuy account (sent with the
+- `merchantName()`: the merchant name set in the Openbuy account (sent with the
   guardrails as `store.name`), else `merchant`. Receipts use it.
 - Buyer: `decision.buyer` from `evaluate`'s `buyer` option (your signed-in
   customer), else from the `buyer` the agent sends (ACP's `first_name`,

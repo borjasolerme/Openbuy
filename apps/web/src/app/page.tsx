@@ -40,10 +40,10 @@ export default function HomePage() {
               Accept payments from AI agents
             </Heading>
             <Lead highlight="Know who is buying, let verified agents pay," xstyle={styles.heroLead}>
-              and keep a signed receipt for every purchase.
+              and keep a signed receipt for every purchase. For stores, SaaS and any site that takes payments online.
             </Lead>
             <Stack direction="row" gap="xs" wrap justify="center">
-              <Button href="/signup">Add it to your store</Button>
+              <Button href="/signup">Add it to your checkout</Button>
               <GitHubStar />
             </Stack>
             <InstallCommand command={INSTALL_SNIPPET} />
@@ -71,7 +71,7 @@ export default function HomePage() {
         <Container as="section" size="md" xstyle={styles.cta}>
           <Stack gap="lg" align="center">
             <Heading level={2} size="xl">
-              Add Openbuy to your store
+              Add Openbuy to your checkout
             </Heading>
             <Stack direction="row" gap="xs" wrap justify="center">
               <Button href="/signup">Sign up</Button>

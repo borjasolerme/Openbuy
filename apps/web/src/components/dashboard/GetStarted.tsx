@@ -79,17 +79,17 @@ export function GetStarted() {
   if (!open) {
     return (
       <button type="button" onClick={() => toggle(true)} {...stylex.props(styles.pill)}>
-        Connect your store
+        Connect your checkout
         <span {...stylex.props(styles.count)}>{doneCount} of 3</span>
       </button>
     );
   }
 
   return (
-    <section aria-label="Connect your store" {...stylex.props(styles.panel)}>
+    <section aria-label="Connect your checkout" {...stylex.props(styles.panel)}>
       <header {...stylex.props(styles.header)}>
         <Stack gap="xxs">
-          <Text weight="medium">Connect your store</Text>
+          <Text weight="medium">Connect your checkout</Text>
           <Text size="xs" tone="tertiary">
             {doneCount} of 3 done. Purchases show up here once your server runs the SDK.
           </Text>
@@ -126,8 +126,8 @@ export function GetStarted() {
         <Step number={3} title="Send a first request" done={false} expanded={shown === 'request'} onToggle={() => setStep('request')}>
           <Text size="xs" tone={connected ? 'success' : 'secondary'} role="status">
             {connected
-              ? 'Your store’s SDK is connected. Waiting for its first agent request.'
-              : 'Waiting for your store’s SDK to connect. It reads your guardrails when it starts.'}
+              ? 'The SDK on your server is connected. Waiting for its first agent request.'
+              : 'Waiting for the SDK on your server to connect. It reads your guardrails when it starts.'}
           </Text>
         </Step>
       </ol>

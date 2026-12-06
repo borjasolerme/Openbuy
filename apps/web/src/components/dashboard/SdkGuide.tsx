@@ -62,7 +62,7 @@ export function SdkGuide() {
       <Step number={2} title="Connect it to your account">
         <ConnectStore />
         <Text size="sm" tone="secondary">
-          Your guardrails are the ones in the Guardrails tab, and your store’s decisions appear in Activity. If Openbuy can’t be reached, the store keeps applying the last guardrails it received.
+          Your guardrails are the ones in the Guardrails tab, and your server’s decisions appear in Activity. If Openbuy can’t be reached, the SDK keeps applying the last guardrails it received.
         </Text>
       </Step>
 

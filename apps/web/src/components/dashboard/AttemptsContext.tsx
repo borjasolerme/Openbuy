@@ -9,7 +9,7 @@ const KEEP = 500;
 
 export type Connection = 'connecting' | 'live' | 'reconnecting';
 
-/** The signed-in user's store, as the globe draws it. */
+/** The signed-in user's business, as the globe draws it. */
 export interface Store {
   id: string;
   name: string;
@@ -47,7 +47,7 @@ export function AttemptsProvider({ children }: { children: ReactNode }) {
   // The store's name and location come from Settings.
   const store = useMemo<Store>(() => {
     const { city, country, lat, lon } = storeCity(profile.city);
-    return { id: accountId, name: profile.storeName ?? 'Your store', city, country, lat, lon };
+    return { id: accountId, name: profile.storeName ?? 'Your business', city, country, lat, lon };
   }, [accountId, profile.storeName, profile.city]);
   const [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');

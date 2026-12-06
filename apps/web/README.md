@@ -1,7 +1,7 @@
 # Openbuy web app
 
 [openbuy.dev](https://www.openbuy.dev): the homepage, sign-up and login, the
-dashboard where a store sets its guardrails and watches what agents do, and
+dashboard where a merchant sets its guardrails and watches what agents do, and
 the API the SDK talks to. Next.js 16 on Vercel, Postgres on Neon, sign-in with
 [Better Auth](https://better-auth.com).
 
@@ -19,15 +19,15 @@ The SDK is documented in its own [README](../packages/merchant/README.md).
 | `/two-factor` | Mid-login | The code from the authenticator app, or a backup code |
 | `/dashboard` | Signed in | The product, in five tabs (below). `src/proxy.ts` sends everyone else to `/login` |
 | `/api/auth/*` | Public | Better Auth: sign-up, login, logout, session |
-| `GET /api/v1/policy` | API key or session | The guardrails. With the key (the SDK), also the store name and review setting |
-| `PUT /api/v1/policy` | Session | Save the guardrails. Stores pick them up at their next refresh |
+| `GET /api/v1/policy` | API key or session | The guardrails. With the key (the SDK), also the merchant name and review setting |
+| `PUT /api/v1/policy` | Session | Save the guardrails. Every server using the key picks them up at its next refresh |
 | `POST /api/v1/policy/preview` | Session | Check a draft without saving it, so the editor can show mistakes |
 | `POST`, `GET /api/v1/events` | API key | Decisions and approvals reported by the SDK |
 | `POST /api/v1/review` | API key | `{ signals }` → `{ model, answers }`: the decision model for an unclear checkout, asked by the SDK when Settings switch it on |
 | `GET /api/v1/attempts` | Session | The latest attempts, built from the events |
 | `GET /api/v1/attempts/stream` | Session | New and updated attempts, live (Server-Sent Events) |
 | `GET /api/v1/attempts/{attemptId}` | Session | Every event reported for one attempt |
-| `GET`, `PUT /api/v1/account` | Session | Settings: store profile, decision model, connection |
+| `GET`, `PUT /api/v1/account` | Session | Settings: business profile, decision model, connection |
 | `POST /api/v1/account/key` | Session | Create or replace the API key. The key is in this response only |
 
 **The dashboard's tabs** (`/dashboard#globe`, `#activity`, `#guardrails`, `#sdk`, `#settings`):
@@ -38,7 +38,7 @@ The SDK is documented in its own [README](../packages/merchant/README.md).
 | Activity | The log of every attempt, with filters |
 | Guardrails | Change, add or remove the account's guardrails, and save them |
 | SDK | The API key, how to add the SDK, and what it follows from each protocol |
-| Settings | Store name and location, decision model, API key, SDK connection, security (password, two-factor login), account |
+| Settings | Business name and location, decision model, API key, SDK connection, security (password, two-factor login), account |
 
 ## Data
 
@@ -48,8 +48,8 @@ the platform:
 | Table | What |
 | ----- | ---- |
 | `user`, `session`, `account`, `verification`, `rateLimit`, `twoFactor` | Better Auth's own: users, sessions (an httpOnly cookie), password hashes, email and reset tokens, login rate limits, authenticator keys and encrypted backup codes |
-| `openbuy_account` | One per user: the API key's hash and last 4 characters, store profile, decision model, guardrails, last SDK contact |
-| `openbuy_event` | Every decision and approval the stores reported, as sent. The latest 10,000 per account are kept |
+| `openbuy_account` | One per user: the API key's hash and last 4 characters, business profile, decision model, guardrails, last SDK contact |
+| `openbuy_event` | Every decision and approval the SDK reported, as sent. The latest 10,000 per account are kept |
 | `openbuy_rate_limit` | Counters for the API's rate limits |
 
 `npm run db:migrate` creates or updates them as the owner role: Better Auth's
@@ -100,7 +100,7 @@ safely.
 
 **API.**
 
-- A store's server sends the account's API key (192 random bits). The
+- A merchant's server sends the account's API key (192 random bits). The
   platform keeps only its SHA-256 hash and shows the key once.
 - The key reads the guardrails and reports events; it cannot change the
   guardrails or see the dashboard. Creating or replacing a key needs a login
@@ -120,8 +120,8 @@ secrets, so no branch can reach production data.
 
 ## Dashboard: the globe
 
-The dashboard's Globe tab shows every attempt on the signed-in person's store on a 3D globe
-(three.js), with an arc from where the agent's request came from to the store,
+The dashboard's Globe tab shows every attempt the signed-in merchant's SDK reported, on a 3D globe
+(three.js), with an arc from where the agent's request came from to the merchant,
 colored by result (paid, needs OK, blocked, rejected), plus 24-hour totals and
 the latest attempts. It updates live over Server-Sent Events.
 
@@ -142,17 +142,17 @@ How the globe works, after [Stripe's globe](https://stripe.com/blog/globe):
 - **Theme:** colors come from design tokens (read from hidden swatches), so the
   globe follows the light/dark toggle. Change them in `Globe.tsx` (`probe`).
 
-**Data.** Everything on the globe and in Activity is what the account's stores
+**Data.** Everything on the globe and in Activity is what the account's servers
 reported through the SDK (`POST /api/v1/events`), kept in the `openbuy_event`
 table. `lib/activity.ts` turns those events into attempts: each decision is
 one attempt, with what was bought (`evaluate`'s `description`) and where the
-request came from (`evaluate`'s `location`, which the store reads from its
+request came from (`evaluate`'s `location`, which the merchant reads from its
 CDN's geolocation headers). A report without a location is drawn from the
-store's own city.
+merchant's own city.
 
 **Live.** The dashboard loads the latest 500 attempts, then opens
 `/api/v1/attempts/stream` (Server-Sent Events) from the last event it got. A
-store's report can reach any server instance, so the stream reads the
+merchant's report can reach any server instance, so the stream reads the
 database for new events every 1.5 seconds. It closes after 4 minutes, before
 the function's time limit, and the browser reconnects from the last event id.
 
@@ -179,7 +179,7 @@ show up in both tabs at once. The globe and the totals count checkouts only.
 
 Click any payment, in the globe's log or in Activity, to open its details:
 
-- **Buyer:** who the purchase was for (name and email), as the store or the
+- **Buyer:** who the purchase was for (name and email), as the merchant or the
   agent sent it. An agent's claim isn't verified, and the panel says so.
 - **Agent:** its name, whether it was verified and with which protocol, and the
   domain that signed (`Signature-Agent`).
@@ -187,19 +187,19 @@ Click any payment, in the globe's log or in Activity, to open its details:
   check that ran (rate limit, identity, stage, guardrails), passed or failed.
 - **Request:** time, where it came from, the attempt id.
 - **Answer:** the person's answer for "needs OK" payments, live.
-- **Logs:** View or Download JSON with the summary and every event the store's
+- **Logs:** View or Download JSON with the summary and every event the merchant's
   SDK reported for that attempt (`GET /api/v1/attempts/[attemptId]`). Payment
-  tokens are never included. The signed receipt stays with the store, which
+  tokens are never included. The signed receipt stays with the merchant, which
   serves it to the shopper.
 
-The buyer comes from the SDK: `evaluate({ buyer })` for a store's signed-in
+The buyer comes from the SDK: `evaluate({ buyer })` for a merchant's signed-in
 customer, else the `buyer` an agent sends (ACP's shape or `{ name, email }`).
 
 ## Dashboard: settings
 
 The dashboard's Settings tab:
 
-- **Store:** name and location (a city from a short list). The SDK gets the
+- **Business:** name and location (a city from a short list). The SDK gets the
   name with the guardrails (`store.name` in `GET /api/v1/policy`), within a
   minute and with no deploy, and uses it for approval prompts and receipts
   (`openbuy.merchantName()`). The globe uses the name and the city.
@@ -210,9 +210,9 @@ The dashboard's Settings tab:
   `POST /api/v1/review`. The card shows which model answers on this server.
 - **API key:** create or replace. Openbuy stores only its SHA-256 hash, so the
   full key is shown once, when it is created; after that the dashboard shows
-  its last 4 characters. Replacing it stops the old key at once, so the store
+  its last 4 characters. Replacing it stops the old key at once, so the merchant
   needs the new one in `OPENBUY_API_KEY`.
-- **SDK connection:** when a store using the key last read the guardrails and
+- **SDK connection:** when a merchant using the key last read the guardrails and
   last reported a decision. Only reads with the API key count.
 - **Account:** ID, email, created.
 

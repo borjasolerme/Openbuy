@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: 'Dashboard' };
 // The whole product in one place: transactions on the globe, what happened, the guardrails, and the SDK.
 export default function DashboardPage() {
   return (
-    <AppPage title="Your store" size="lg">
+    <AppPage title="Dashboard" size="lg">
       <AccountProvider>
         {/* One live attempt log, shared by the Globe and Activity tabs. */}
         <AttemptsProvider>
@@ -28,7 +28,7 @@ export default function DashboardPage() {
               { id: 'settings', label: 'Settings', content: <Settings /> },
             ]}
           />
-          {/* In the corner, on every tab, until the store reports its first request. */}
+          {/* In the corner, on every tab, until the SDK reports its first request. */}
           <GetStarted />
         </AttemptsProvider>
       </AccountProvider>

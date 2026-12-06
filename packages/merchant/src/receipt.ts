@@ -3,7 +3,7 @@ import type { AgentIdentity, Decision, Mandate } from './model.ts';
 import type { AgentLimits } from './policy.ts';
 import { base64url, jwkThumbprint } from './signatures/keys.ts';
 
-/** What the store adds to a decision once the payment went through. */
+/** What the merchant adds to a decision once the payment went through. */
 export interface ReceiptDetails {
   /** Price actually charged, in minor units. It can never be above the price that was evaluated. */
   priceCharged: number;
@@ -22,7 +22,7 @@ export interface Receipt {
   issuedAt: string;
   merchant: string;
   attemptId: string;
-  /** What was bought, as the store described it to `evaluate`. */
+  /** What was bought, as the merchant described it to `evaluate`. */
   description?: string;
   agent: AgentIdentity;
   /** `policy.version` of the rules that decided. */
@@ -145,7 +145,7 @@ export async function issueReceipt(
   return { receipt, signature: base64url(signature), kid: await jwkThumbprint(publicJwkOf(privateJwk)), alg: 'EdDSA' };
 }
 
-/** Check a receipt's signature against the store's public receipt key. */
+/** Check a receipt's signature against the merchant's public receipt key. */
 export async function verifyReceipt(signed: SignedReceipt, publicJwk: JsonWebKey): Promise<boolean> {
   const key = await crypto.subtle.importKey('jwk', publicJwkOf(publicJwk), 'Ed25519', false, ['verify']);
   return crypto.subtle.verify(
@@ -166,7 +166,7 @@ export function buildDisputeEvidence(signed: SignedReceipt, publicJwk: JsonWebKe
   const approved =
     receipt.approval.by === 'person'
       ? `The person approved it on ${receipt.approval.at}${receipt.approval.method ? ` by ${receipt.approval.method}` : ''}.`
-      : `It was within the limits the store auto-approves (policy ${receipt.policyVersion}).`;
+      : `It was within the limits the seller auto-approves (policy ${receipt.policyVersion}).`;
   const price = (amount: number) => `${(amount / 100).toFixed(2)} ${receipt.currency}`;
   return {
     receipt: signed,
@@ -182,7 +182,7 @@ export function buildDisputeEvidence(signed: SignedReceipt, publicJwk: JsonWebKe
 
 /**
  * The order reference a person can read out or type: "OB-2C28-F79E", from the
- * receipt's id. Short enough to quote to the store; the full ids stay on the receipt.
+ * receipt's id. Short enough to quote to the seller; the full ids stay on the receipt.
  */
 export function orderReference(receipt: Pick<Receipt, 'id'>): string {
   const hex = receipt.id.replace(/^rcpt_/, '').replace(/[^0-9a-f]/gi, '').toUpperCase();
@@ -190,25 +190,26 @@ export function orderReference(receipt: Pick<Receipt, 'id'>): string {
 }
 
 /**
- * What the store tells the agent after a payment, so the agent can tell the
+ * What the seller tells the agent after a payment, so the agent can tell the
  * person what they bought and what they can do with it. A raw payment id
  * means nothing to a person: this gives them an order reference, the amount,
  * how it was paid and where the receipt is.
  */
 export interface PurchaseConfirmation {
-  /** Short order reference to quote to the store (returns, delivery, questions). */
+  /** Short order reference to quote to the seller (returns, delivery, questions). */
   reference: string;
   /** One or two plain sentences the agent can show the person as they are. */
   message: string;
-  store: string;
+  /** Who sold it: the merchant name on the receipt. */
+  seller: string;
   item?: string;
   /** Written out, e.g. "35.00 EUR". */
   amount: string;
   paid_at: string;
   /** How it was paid, in words the person knows: "bank transfer", "card". */
   paid_with?: string;
-  /** Who said yes: the person, or the store's rules without asking. */
-  approved_by: 'person' | 'store rules';
+  /** Who said yes: the person, or the seller's rules without asking. */
+  approved_by: 'person' | 'seller rules';
   /** A page where the person can see and download the receipt. */
   receipt_url?: string;
   /** The payment provider's own receipt, when it has one (e.g. Stripe's). */
@@ -242,18 +243,18 @@ export function confirmationFor(
     message:
       `Paid: ${what} at ${receipt.merchant}${options.paidWith ? `, by ${options.paidWith}` : ''}. ` +
       `The order reference is ${reference}.`,
-    store: receipt.merchant,
+    seller: receipt.merchant,
     ...(receipt.description ? { item: receipt.description } : {}),
     amount,
     paid_at: receipt.issuedAt,
     ...(options.paidWith ? { paid_with: options.paidWith } : {}),
-    approved_by: receipt.approval.by === 'person' ? 'person' : 'store rules',
+    approved_by: receipt.approval.by === 'person' ? 'person' : 'seller rules',
     ...(options.receiptUrl ? { receipt_url: options.receiptUrl } : {}),
     ...(options.providerReceiptUrl ? { provider_receipt_url: options.providerReceiptUrl } : {}),
     payment_reference: receipt.paymentRef,
     keep:
       `Quote ${reference} to ${receipt.merchant} for delivery, a return or a refund. ` +
-      'The receipt is signed by the store and is the proof of purchase' +
-      `${options.receiptUrl ? '' : ' (ask the store for it)'}.`,
+      'The receipt is signed by the seller and is the proof of purchase' +
+      `${options.receiptUrl ? '' : ' (ask the seller for it)'}.`,
   };
 }

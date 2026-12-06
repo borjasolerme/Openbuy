@@ -165,7 +165,7 @@ export async function createCheckpoint(container: HTMLElement, options: Checkpoi
   canvas.setAttribute('role', 'img');
   canvas.setAttribute(
     'aria-label',
-    'Visitors reach a store’s checkout. Openbuy identifies each one: verified agents pay and leave a signed receipt, unknown agents wait for the buyer’s OK, bots and fake signatures are blocked.',
+    'Visitors reach a checkout. Openbuy identifies each one: verified agents pay and leave a signed receipt, unknown agents wait for the buyer’s OK, bots and fake signatures are blocked.',
   );
   container.append(canvas);
 

@@ -105,7 +105,7 @@ function StoreCard() {
     const body = (await response.json()) as { profile?: StoreProfile; error?: { message: string } };
     if (!response.ok || !body.profile) return setMessage({ text: body.error?.message ?? 'Could not save', error: true });
     update({ profile: body.profile });
-    setMessage({ text: 'Saved. Your store’s SDK picks it up within a minute.' });
+    setMessage({ text: 'Saved. The SDK on your server picks it up within a minute.' });
   }
 
   return (
@@ -117,9 +117,9 @@ function StoreCard() {
         }}
         {...stylex.props(styles.form)}
       >
-        <CardTitle title="Store" hint="The SDK reads it with your guardrails, so you don’t need to deploy." />
+        <CardTitle title="Business" hint="The SDK reads it with your guardrails, so you don’t need to deploy." />
         <Field
-          label="Store name"
+          label="Business name"
           name="storeName"
           value={storeName}
           maxLength={60}
@@ -138,7 +138,7 @@ function StoreCard() {
             ))}
           </select>
           <Text size="xs" tone="tertiary">
-            Where your store sits on the globe.
+            Where your business sits on the globe.
           </Text>
         </div>
         <Stack direction="row" gap="sm" align="center" wrap>
@@ -223,7 +223,7 @@ function ReviewCard({ review, onSaved }: { review: AccountView['review']; onSave
           {...stylex.props(styles.field)}
         >
           <label htmlFor="settings-review-note" {...stylex.props(styles.label)}>
-            What looks suspicious in your store (optional)
+            What looks suspicious for your business (optional)
           </label>
           <textarea
             id="settings-review-note"
@@ -246,7 +246,7 @@ function ReviewCard({ review, onSaved }: { review: AccountView['review']; onSave
             </Button>
             {noteSaved ? (
               <Text size="sm" tone="success" role="status">
-                Saved. Your store’s SDK picks it up within a minute.
+                Saved. The SDK on your server picks it up within a minute.
               </Text>
             ) : null}
           </Stack>
@@ -273,7 +273,7 @@ function KeyCard() {
   return (
     <Card>
       <Stack gap="md">
-        <CardTitle title="API key" hint="Your store’s server sends it to Openbuy. Never put it in browser code." />
+        <CardTitle title="API key" hint="Your server sends it to Openbuy. Never put it in browser code." />
         <ApiKey />
       </Stack>
     </Card>

@@ -18,7 +18,7 @@ definePolicy({ verified: { blockAbove: null, monthlyLimit: null }, rateLimit: fa
 
 const { privateJwk, publicJwk } = await generateReceiptKey();
 const openbuy = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }, { name: 'visa-agents', network: 'visa', directoryUrl: 'https://example.test' }],
   policy,
   receiptSigningKey: privateJwk,
@@ -26,14 +26,14 @@ const openbuy = createOpenbuy({
 });
 
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   account: { apiKey: 'ob_test_x', endpoint: 'https://your-openbuy-endpoint', refreshMs: 60_000, timeoutMs: 2_000 },
   trustedAgents: [{ name: 'chatgpt.com', origin: 'https://chatgpt.com' }],
   policy: { verified: { autoApproveMax: money(100) } },
 });
 
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   trustedAgents: [{ name: 'shopping-agent', profile: 'https://agent.example/.well-known/ucp' }],
   mandateIssuers: [{ name: 'Your wallet', keys: [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }] }],
 });
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
 
 // Review and guidance
 const reviewed = createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   review: {
     mode: 'decide',
     reviewer: jevReviewer({ apiKey: 'or_x', model: 'typesafe/jev-1.14' }),
@@ -73,7 +73,7 @@ const reviewed = createOpenbuy({
 });
 // Your own reviewer: any function that answers named questions with probabilities.
 createOpenbuy({
-  merchant: 'Your store',
+  merchant: 'Your business',
   review: { mode: 'advise', reviewer: async () => ({ model: 'my-model', answers: { resale: 0.02, burst: 0.01 } }) },
 });
 const unclear = await reviewed.evaluate(new Request('https://store.test/checkout', { method: 'POST' }), { amount: 34_000 });
