@@ -739,6 +739,22 @@ SDK verifies (`'ed25519'`, `'es256'`, `'es384'`, `'rsa-pss-sha512'`,
 `'rsa-v1_5-sha256'`). `agent.sign(request, { tag })` signs with any tag, and
 `agent.sign(request, { ucp: true })` signs the UCP way.
 
+## Releasing
+
+GitHub Actions publishes each version ([release.yml](../../.github/workflows/release.yml))
+with npm trusted publishing: no npm token is stored, and every version carries a
+provenance statement that links it to the commit it was built from (shown on its
+npm page).
+
+1. Move the changelog's Unreleased entries under the new version, and set
+   `version` in `package.json`. Merge to `main`.
+2. Tag that commit and push the tag:
+   `git tag merchant-v0.2.0 && git push origin merchant-v0.2.0`.
+
+The workflow checks that the tag matches the version, runs the build, typecheck
+and tests, and publishes. A plain `npm publish` from a laptop fails on purpose:
+`publishConfig.provenance` only works in CI.
+
 ## Extending it
 
 | Option | For |
