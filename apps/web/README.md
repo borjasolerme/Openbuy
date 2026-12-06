@@ -94,6 +94,10 @@ safely.
 - Every response sends HSTS, `X-Frame-Options: DENY`, `nosniff`, a referrer
   policy and a CSP that blocks framing.
 
+**Deployments.** Only `main` deploys (production). Vercel skips every other
+build (`ignoreCommand` in `vercel.json`), and Preview has no database or auth
+secrets, so no branch can reach production data.
+
 **Not built yet:** email verification and password reset (they need an email
 provider), two-factor login, and deleting an account from the dashboard.
 
