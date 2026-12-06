@@ -21,7 +21,12 @@ export function ApiKey() {
     setConfirming(false);
     setError(null);
     const response = await fetch('/api/v1/account/key', { method: 'POST', headers }).catch(() => null);
-    if (!response?.ok) return setError('Could not create a key. Please try again.');
+    if (!response?.ok) {
+      const body = (await response?.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+      // "Log in again" and "too many requests" say what to do; anything else gets the generic line.
+      const known = body?.error?.code === 'login_again' || body?.error?.code === 'rate_limited';
+      return setError((known && body?.error?.message) || 'Could not create a key. Please try again.');
+    }
     const { apiKey, keyHint: hint } = (await response.json()) as { apiKey: string; keyHint: string };
     update({ newKey: apiKey, keyHint: hint });
   }

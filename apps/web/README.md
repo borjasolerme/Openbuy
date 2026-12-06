@@ -46,19 +46,56 @@ the platform:
 | ----- | ---- |
 | `user`, `session`, `account`, `verification`, `rateLimit` | Better Auth's own: users, sessions (an httpOnly cookie), password hashes, login rate limits |
 | `openbuy_account` | One per user: the API key's hash and last 4 characters, store profile, decision model, guardrails, last SDK contact |
-| `openbuy_event` | Every decision and approval the stores reported, as sent |
+| `openbuy_event` | Every decision and approval the stores reported, as sent. The latest 10,000 per account are kept |
+| `openbuy_rate_limit` | Counters for the API's rate limits |
 
-`npm run db:migrate` creates or updates them: Better Auth's migration first,
-then [`db/schema.sql`](db/schema.sql). Both can run again safely.
+`npm run db:migrate` creates or updates them as the owner role: Better Auth's
+migration first, then [`db/schema.sql`](db/schema.sql). Both can run again
+safely.
 
-**Who can do what.** A store's server sends the account's API key; the
-platform keeps only its SHA-256 hash, so a database leak does not leak keys.
-The key can read the guardrails and report events, not change the guardrails.
-The dashboard uses the session cookie, and every route that takes it reads
-the account from the session, never from the request.
+## Security
+
+**Database.**
+
+- The app runs as `openbuy_app`, a role that reads and writes rows and nothing
+  else: it cannot create, alter or drop tables, create roles, or bypass
+  row-level security. Its statements stop after 10 seconds. Migrations run as
+  the owner. `db/schema.sql` creates the role without a password; set one with
+  `alter role openbuy_app login password '…'` and put its pooled connection
+  string in `DATABASE_URL_APP`.
+- Row-level security is on for every table, with a policy for `openbuy_app`
+  only, so any other role that can log in sees nothing.
+- Every column is checked: lengths, allowed values, JSON shape and size.
+- Connections use TLS with the certificate and host name verified
+  (`sslmode=verify-full`, whatever the URL asks for).
+
+**Login (Better Auth).**
+
+- Passwords are hashed with scrypt, need 8 to 128 characters, and are refused
+  when they appear in a known breach (Have I Been Pwned; only the first 5
+  characters of the password's SHA-1 hash leave the server).
+- The session is an httpOnly, SameSite=Lax cookie, Secure on Vercel, valid 7
+  days and extended once a day while used. Logging out deletes it.
+- Rate limits per IP, in the database so they hold across instances: 5
+  sign-ins a minute, 5 sign-ups an hour. On Vercel the IP comes from
+  `x-real-ip`, which clients cannot set.
+
+**API.**
+
+- A store's server sends the account's API key (192 random bits). The
+  platform keeps only its SHA-256 hash and shows the key once.
+- The key reads the guardrails and reports events; it cannot change the
+  guardrails or see the dashboard. Creating or replacing a key needs a login
+  from the last 12 hours.
+- Every dashboard route reads the account from the session, never from the
+  request, and refuses a write whose `Origin` is another site.
+- Rate limits per account: 1,200 events, 600 guardrail reads and 120 reviews
+  a minute (each review is a paid model call), 10 new keys an hour.
+- Every response sends HSTS, `X-Frame-Options: DENY`, `nosniff`, a referrer
+  policy and a CSP that blocks framing.
 
 **Not built yet:** email verification and password reset (they need an email
-provider), and deleting an account from the dashboard.
+provider), two-factor login, and deleting an account from the dashboard.
 
 ## Dashboard: the globe
 

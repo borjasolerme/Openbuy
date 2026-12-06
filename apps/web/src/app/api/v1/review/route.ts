@@ -1,8 +1,10 @@
 import type { ReviewSignals } from '@openbuy/merchant';
-import { accountFromApiKey, errorResponse, unauthorized } from '@/lib/platform';
+import { accountFromApiKey, errorResponse, overLimit, tooManyRequests, unauthorized } from '@/lib/platform';
 import { reviewModel } from '@/lib/review-model';
 
 const MAX_BYTES = 16_000;
+// Per account. Each review is a paid call to the model, so a leaked key cannot run up the bill.
+const PER_MINUTE = 120;
 
 // Asked by the SDK when an account's Settings switch the review on: POST { signals }
 // (the facts of one unclear checkout, no personal data) → { model, answers }.
@@ -10,7 +12,9 @@ const MAX_BYTES = 16_000;
 // signs in the answers with its own fixed thresholds, and asks the person when
 // this route is slow or fails.
 export async function POST(request: Request) {
-  if (!(await accountFromApiKey(request))) return unauthorized();
+  const account = await accountFromApiKey(request);
+  if (!account) return unauthorized();
+  if (await overLimit(`review:${account.id}`, PER_MINUTE, 60)) return tooManyRequests(60);
   const text = await request.text();
   if (text.length > MAX_BYTES) return errorResponse(413, 'too_large', 'The signals are too large');
   let signals: ReviewSignals | undefined;

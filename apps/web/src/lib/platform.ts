@@ -94,9 +94,32 @@ export async function accountForUser(userId: string): Promise<Account> {
   return account;
 }
 
+/**
+ * True when a request that changes something comes from this site. The
+ * session cookie is SameSite=Lax, so a cross-site form cannot send it anyway;
+ * this is a second check. Reads always pass.
+ */
+function sameOrigin(request: Request): boolean {
+  if (request.method === 'GET' || request.method === 'HEAD') return true;
+  const origin = request.headers.get('origin');
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+/** The signed-in user's session (dashboard), from the cookie. Undefined for a cross-site write. */
+export async function sessionOf(request: Request) {
+  if (!sameOrigin(request)) return undefined;
+  return (await auth.api.getSession({ headers: request.headers })) ?? undefined;
+}
+
 /** The signed-in user's account (dashboard), from the session cookie. */
 export async function accountFromSession(request: Request): Promise<Account | undefined> {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await sessionOf(request);
   return session ? accountForUser(session.user.id) : undefined;
 }
 
@@ -151,12 +174,24 @@ export interface StoredEvent {
   event: AccountEvent;
 }
 
+/** Events kept per account; older ones are deleted. */
+const MAX_EVENTS = 10_000;
+
 export async function addEvent(accountId: string, event: AccountEvent): Promise<void> {
-  await sql(
-    `with saved as (insert into openbuy_event (account_id, type, attempt_id, payload) values ($1, $2, $3, $4))
-     update openbuy_account set event_at = now() where id = $1`,
+  const [saved] = await sql<{ id: string }>(
+    `with saved as (insert into openbuy_event (account_id, type, attempt_id, payload) values ($1, $2, $3, $4) returning id),
+     touched as (update openbuy_account set event_at = now() where id = $1)
+     select id from saved`,
     [accountId, event.type, event.attemptId, JSON.stringify(event)],
   );
+  // Now and then, drop what is past the limit, so one account cannot fill the database.
+  if (saved && Number(saved.id) % 100 === 0) {
+    await sql(
+      `delete from openbuy_event where account_id = $1
+       and id < (select id from openbuy_event where account_id = $1 order by id desc offset $2 limit 1)`,
+      [accountId, MAX_EVENTS],
+    );
+  }
 }
 
 const toStored = (rows: { id: string; payload: AccountEvent }[]): StoredEvent[] => rows.map((row) => ({ id: Number(row.id), event: row.payload }));
@@ -180,6 +215,29 @@ export async function eventsOfAttempts(accountId: string, attemptIds: string[]):
     await sql(`select id, payload from openbuy_event where account_id = $1 and attempt_id = any($2) order by id`, [accountId, attemptIds]),
   );
 }
+
+/**
+ * Count one request against a limit, e.g. 120 reviews a minute per account.
+ * True when the limit is passed. In the database, so it holds across
+ * server instances.
+ */
+export async function overLimit(key: string, max: number, windowSeconds: number): Promise<boolean> {
+  const [row] = await sql<{ count: number }>(
+    `insert into openbuy_rate_limit as r (key, window_start, count) values ($1, now(), 1)
+     on conflict (key) do update set
+       count = case when r.window_start <= now() - make_interval(secs => $2) then 1 else r.count + 1 end,
+       window_start = case when r.window_start <= now() - make_interval(secs => $2) then now() else r.window_start end
+     returning count`,
+    [key, windowSeconds],
+  );
+  return (row?.count ?? 0) > max;
+}
+
+export const tooManyRequests = (windowSeconds: number) =>
+  Response.json(
+    { error: { code: 'rate_limited', message: 'Too many requests. Slow down and try again.' } },
+    { status: 429, headers: { 'Retry-After': String(windowSeconds) } },
+  );
 
 /** JSON error in one shape for every platform route. */
 export const errorResponse = (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status });

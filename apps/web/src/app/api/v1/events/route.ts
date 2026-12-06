@@ -1,14 +1,16 @@
 import type { AccountEvent } from '@openbuy/merchant';
 import { connection } from 'next/server';
-import { accountFromApiKey, addEvent, errorResponse, listEvents, unauthorized } from '@/lib/platform';
+import { accountFromApiKey, addEvent, errorResponse, listEvents, overLimit, tooManyRequests, unauthorized } from '@/lib/platform';
 
 const MAX_BYTES = 64_000;
+const PER_MINUTE = 1_200; // per account: 20 checkouts a second
 
 // Decisions and approvals reported by the account's stores (POST, from the
 // SDK). GET returns the latest 100, newest first. Both take the API key.
 export async function POST(request: Request) {
   const account = await accountFromApiKey(request);
   if (!account) return unauthorized();
+  if (await overLimit(`events:${account.id}`, PER_MINUTE, 60)) return tooManyRequests(60);
   const text = await request.text();
   if (text.length > MAX_BYTES) return errorResponse(413, 'too_large', 'The event is too large');
   let event: AccountEvent | null = null;

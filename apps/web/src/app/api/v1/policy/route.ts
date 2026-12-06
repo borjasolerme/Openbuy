@@ -1,6 +1,6 @@
 import { definePolicy, policyToInput } from '@openbuy/merchant';
 import { connection } from 'next/server';
-import { accountFromApiKey, accountFromSession, errorResponse, markPolicyRead, signedOut, unauthorized, updateAccount } from '@/lib/platform';
+import { accountFromApiKey, accountFromSession, errorResponse, markPolicyRead, overLimit, signedOut, tooManyRequests, unauthorized, updateAccount } from '@/lib/platform';
 import { viewPolicy } from '@/lib/policy-preview';
 
 // The account's guardrails.
@@ -13,6 +13,8 @@ export async function GET(request: Request) {
   await connection(); // live data: never prerender or cache
   const store = await accountFromApiKey(request);
   if (store) {
+    // The SDK reads once a minute per server; this leaves room for many servers.
+    if (await overLimit(`policy:${store.id}`, 600, 60)) return tooManyRequests(60);
     await markPolicyRead(store.id);
     const storeName = store.profile.storeName;
     return Response.json({

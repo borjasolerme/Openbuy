@@ -74,7 +74,8 @@ npm run dev                           # http://localhost:3000
 
 | Variable | For | Where to get it |
 | -------- | --- | --------------- |
-| `DATABASE_URL` | Accounts, guardrails, reported decisions | Your Postgres connection string |
+| `DATABASE_URL` | Accounts, guardrails, reported decisions | Your Postgres connection string (the owner role, for migrations) |
+| `DATABASE_URL_APP` | The same, as a role that can't change the schema (optional) | See [apps/web](apps/web/README.md#security) |
 | `BETTER_AUTH_SECRET` | Signing the login sessions | `openssl rand -base64 32` |
 | `BETTER_AUTH_URL` | The app's own address | `http://localhost:3000` locally |
 | `OPENROUTER_API_KEY` | The decision model (optional) | [openrouter.ai](https://openrouter.ai/keys) |
