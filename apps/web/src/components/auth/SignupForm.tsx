@@ -6,7 +6,6 @@ import * as stylex from '@stylexjs/stylex';
 import { authClient } from '@/lib/auth-client';
 import { MIN_PASSWORD_LENGTH } from '@/lib/password';
 import { AuthCard } from './AuthCard';
-import { afterLoginPath } from './useRedirect';
 import { linkStyles } from './linkStyles';
 
 export function SignupForm() {
@@ -33,11 +32,11 @@ export function SignupForm() {
         if (!name.trim()) throw new Error('Please enter your name.');
         if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
         if (password !== confirm) throw new Error('Passwords do not match.');
-        const { error } = await authClient.signUp.email({ name: name.trim(), email: email.trim(), password });
+        const { error } = await authClient.signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: '/email-verified' });
         if (error?.code?.startsWith('USER_ALREADY_EXISTS')) throw new Error('An account with this email already exists.');
         if (error) throw new Error(error.message ?? 'Could not create the account. Please try again.');
-        router.push(afterLoginPath());
-        router.refresh();
+        // No session yet: the account works once the email is confirmed.
+        router.push(`/verify-email?email=${encodeURIComponent(email.trim())}`);
       }}
       footer={
         <>

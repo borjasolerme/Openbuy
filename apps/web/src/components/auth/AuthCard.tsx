@@ -16,9 +16,11 @@ type AuthCardProps = {
   footer: ReactNode;
   /** Shown between the title and the form. */
   before?: ReactNode;
+  /** Inside the form, after the fields (e.g. a checkbox). */
+  extra?: ReactNode;
 };
 
-export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, footer, before }: AuthCardProps) {
+export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, footer, before, extra }: AuthCardProps) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -57,6 +59,8 @@ export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, foote
           <Field key={field.name} required {...field} />
         ))}
 
+        {extra}
+
         {error ? (
           <p role="alert" {...stylex.props(styles.error)}>
             {error}
@@ -68,9 +72,11 @@ export function AuthCard({ title, subtitle, fields, submitLabel, onSubmit, foote
         </Button>
       </form>
 
-      <Text size="sm" tone="tertiary" xstyle={styles.footer}>
-        {footer}
-      </Text>
+      {footer ? (
+        <Text size="sm" tone="tertiary" xstyle={styles.footer}>
+          {footer}
+        </Text>
+      ) : null}
     </Card>
   );
 }

@@ -2,13 +2,15 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { Badge, Button, Card, Code, Field, Heading, Stack, Text } from '@/components/ui';
+import { Badge, Button, Card, Code, Field, Stack, Text } from '@/components/ui';
 import type { ReviewMode } from '@openbuy/merchant';
 import { CITIES, DEFAULT_CITY } from '@/lib/cities';
 import type { ConnectionStatus, StoreProfile } from '@/lib/platform';
 import { colors, fontSizes, fontWeights, media, radii, sizes, space } from '@/styles/tokens.stylex';
 import { useAccount } from './AccountContext';
 import { ApiKey } from './ApiKey';
+import { CardTitle } from './CardTitle';
+import { SecurityCard } from './SecurityCard';
 
 const CONNECTED_WITHIN_MS = 3 * 60_000; // the SDK reads the guardrails every minute
 
@@ -85,6 +87,7 @@ export function Settings() {
       <div {...stylex.props(styles.column)}>
         <ConnectionCard connection={info.connection} now={now} />
         <KeyCard />
+        <SecurityCard />
       </div>
     </div>
   );
@@ -298,21 +301,6 @@ function ConnectionCard({ connection, now }: { connection: ConnectionStatus; now
         </Text>
       </Stack>
     </Card>
-  );
-}
-
-function CardTitle({ title, hint }: { title: string; hint?: string }) {
-  return (
-    <Stack gap="xxs">
-      <Heading level={2} size="sm">
-        {title}
-      </Heading>
-      {hint ? (
-        <Text size="sm" tone="secondary">
-          {hint}
-        </Text>
-      ) : null}
-    </Stack>
   );
 }
 

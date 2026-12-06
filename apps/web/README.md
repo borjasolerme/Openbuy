@@ -14,6 +14,9 @@ The SDK is documented in its own [README](../packages/merchant/README.md).
 | ----- | ------ | ---- |
 | `/` | Public | Homepage: the hero with the SDK install line, and three feature sections |
 | `/login`, `/signup` | Signed out | Forms. Signed-in users go to the dashboard |
+| `/verify-email`, `/email-verified` | Public | "Check your inbox" after sign-up, and where the confirmation link lands |
+| `/forgot-password`, `/reset-password` | Public | Ask for a reset link by email, and choose a new password from it |
+| `/two-factor` | Mid-login | The code from the authenticator app, or a backup code |
 | `/dashboard` | Signed in | The product, in five tabs (below). `src/proxy.ts` sends everyone else to `/login` |
 | `/api/auth/*` | Public | Better Auth: sign-up, login, logout, session |
 | `GET /api/v1/policy` | API key or session | The guardrails. With the key (the SDK), also the store name and review setting |
@@ -35,7 +38,7 @@ The SDK is documented in its own [README](../packages/merchant/README.md).
 | Activity | The log of every attempt, with filters |
 | Guardrails | Change, add or remove the account's guardrails, and save them |
 | SDK | The API key, how to add the SDK, and what it follows from each protocol |
-| Settings | Store name and location, decision model, API key, SDK connection, account |
+| Settings | Store name and location, decision model, API key, SDK connection, security (password, two-factor login), account |
 
 ## Data
 
@@ -44,7 +47,7 @@ the platform:
 
 | Table | What |
 | ----- | ---- |
-| `user`, `session`, `account`, `verification`, `rateLimit` | Better Auth's own: users, sessions (an httpOnly cookie), password hashes, login rate limits |
+| `user`, `session`, `account`, `verification`, `rateLimit`, `twoFactor` | Better Auth's own: users, sessions (an httpOnly cookie), password hashes, email and reset tokens, login rate limits, authenticator keys and encrypted backup codes |
 | `openbuy_account` | One per user: the API key's hash and last 4 characters, store profile, decision model, guardrails, last SDK contact |
 | `openbuy_event` | Every decision and approval the stores reported, as sent. The latest 10,000 per account are kept |
 | `openbuy_rate_limit` | Counters for the API's rate limits |
@@ -71,13 +74,28 @@ safely.
 
 **Login (Better Auth).**
 
+- A new account must confirm its email from a link (valid 1 hour) before it
+  can log in. Logging in with an unconfirmed address sends a fresh link.
+  Emails go through Resend (`src/lib/email.ts`, `RESEND_API_KEY`), from
+  `no-reply@openbuy.dev`; without a key in development they are printed to
+  the server console.
+- A forgotten password is reset from an emailed link that works once, for 1
+  hour, and logs out every other session. The form answers the same whether
+  or not the address has an account. Changing the password in Settings also
+  logs out the other sessions.
+- Two-factor login (Settings → Security): an authenticator app (TOTP) and 10
+  backup codes, stored encrypted, each usable once. After 10 wrong codes the
+  account is locked for 15 minutes. "Trust this device" skips the code for 30
+  days on that browser. There are no email codes: whoever reads the email can
+  already reset the password, so they would not be a second factor.
 - Passwords are hashed with scrypt, need 8 to 128 characters, and are refused
   when they appear in a known breach (Have I Been Pwned; only the first 5
   characters of the password's SHA-1 hash leave the server).
 - The session is an httpOnly, SameSite=Lax cookie, Secure on Vercel, valid 7
   days and extended once a day while used. Logging out deletes it.
 - Rate limits per IP, in the database so they hold across instances: 5
-  sign-ins a minute, 5 sign-ups an hour. On Vercel the IP comes from
+  sign-ins, password changes and two-factor codes a minute; 5 sign-ups, reset
+  emails and confirmation emails an hour. On Vercel the IP comes from
   `x-real-ip`, which clients cannot set.
 
 **API.**
@@ -98,8 +116,7 @@ safely.
 build (`ignoreCommand` in `vercel.json`), and Preview has no database or auth
 secrets, so no branch can reach production data.
 
-**Not built yet:** email verification and password reset (they need an email
-provider), two-factor login, and deleting an account from the dashboard.
+**Not built yet:** deleting an account from the dashboard, and passkeys.
 
 ## Dashboard: the globe
 
