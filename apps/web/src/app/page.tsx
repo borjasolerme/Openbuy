@@ -9,14 +9,45 @@ import { InstallCommand } from '@/components/home/InstallCommand';
 import { HeroStage } from '@/components/home/HeroStage';
 import { IdentityPreview, LimitsPreview, ReceiptPreview } from '@/components/home/Previews';
 import { GITHUB_URL } from '@/lib/github';
+import { SITE } from '@/lib/site';
 import { INSTALL_SNIPPET, SDK_REPO_URL } from '@/lib/sdk-snippets';
 import { colors, fontSizes, media, space } from '@/styles/tokens.stylex';
 
 const protocolNames = PROTOCOLS.slice(0, 3).map((protocol) => protocol.name);
 
+/** What Google and other crawlers read about the product (schema.org). */
+const STRUCTURED_DATA = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    { '@type': 'WebSite', name: SITE.name, url: SITE.url, description: SITE.description },
+    {
+      '@type': 'SoftwareApplication',
+      name: SITE.name,
+      url: SITE.url,
+      description: SITE.description,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Node.js 22 or later',
+      license: 'https://opensource.org/licenses/MIT',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    },
+    {
+      '@type': 'SoftwareSourceCode',
+      name: '@openbuy/merchant',
+      codeRepository: SITE.repo,
+      programmingLanguage: 'TypeScript',
+      license: 'https://opensource.org/licenses/MIT',
+    },
+  ],
+};
+
 export default function HomePage() {
   return (
     <>
+      <script
+        type="application/ld+json"
+        // Escaped as the Next.js JSON-LD guide recommends.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, '\\u003c') }}
+      />
       <SiteHeader
         actions={
           <>

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import * as stylex from '@stylexjs/stylex';
 import { themeScript } from '@/components/theme/themeClasses';
+import { SITE } from '@/lib/site';
 import { colors, fonts, fontSizes, lineHeights } from '@/styles/tokens.stylex';
 import './stylex.css';
 
@@ -9,8 +10,34 @@ const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans', dis
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'Openbuy', template: '%s · Openbuy' },
-  description: 'Accept payments from AI agents in your store, SaaS or any site that takes payments online. Know who is buying, and keep a signed receipt for every purchase.',
+  metadataBase: new URL(SITE.url),
+  title: { default: SITE.title, template: `%s · ${SITE.name}` },
+  description: SITE.description,
+  applicationName: SITE.name,
+  keywords: [
+    'AI agents',
+    'agentic commerce',
+    'agent payments',
+    'Web Bot Auth',
+    'Visa Trusted Agent Protocol',
+    'Mastercard Agent Pay',
+    'ACP',
+    'AP2',
+    'UCP',
+    'SDK',
+  ],
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    siteName: SITE.name,
+    url: '/',
+    title: SITE.title,
+    description: SITE.description,
+    locale: 'en_US',
+  },
+  twitter: { card: 'summary_large_image', title: SITE.title, description: SITE.description },
+  robots: { index: true, follow: true },
+  category: 'technology',
 };
 
 export const viewport: Viewport = {
