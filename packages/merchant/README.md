@@ -62,6 +62,13 @@ export async function POST(request: Request) {
 }
 ```
 
+Passing `amount` makes the request a checkout, so the limits run wherever the
+handler is mounted (`/checkout`, `/api/pay`, `/api/orders`). Without `amount`,
+the path decides: `…/checkout`, `…/checkout_sessions` and `…/checkout-sessions`
+are checkout, `…/cart` is cart, anything else is browse, and browsing is
+allowed without limits. Pass `stage` to set it yourself. An `amount` with
+`stage: 'browse'` or `'cart'` throws, because those stages don't check it.
+
 ## Your rules: the policy
 
 A merchant decides how much to accept and when to ask the person in one `policy`.
@@ -245,7 +252,7 @@ What `evaluate()` answers, with the default policy. Each row has a test.
 | - | ----- | ------------ | ---------- |
 | 1 | Rate limit | More than 5 checkout attempts in 10 s blocks the client for 60 s | `429 rate_limited` |
 | 2 | Who are you? | Verifies the HTTP Message Signature against your trusted agents | `401 invalid_signature`, `untrusted_agent`, `replayed_signature`, `body_binding_mismatch` |
-| 3 | Stage | Browse, cart or checkout. A browsing signature can't pay | `403 tag_not_allowed` |
+| 3 | Stage | Browse, cart or checkout (checkout whenever you pass `amount`). A browsing signature can't pay | `403 tag_not_allowed` |
 | 4 | Rules | Your policy, lowered by any mandate | `401 signature_required`, `403 over_limit`, `monthly_limit`, `daily_limit`, `agent_blocked`, `currency_not_accepted`, `mandate_*` |
 | 5 | Review | Optional. A decision model looks at the cases the rules would send to the person. Off by default. See [Review](#review-a-decision-model-for-the-unclear-cases) | `403 declined_by_review` |
 

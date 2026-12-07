@@ -109,11 +109,15 @@ export interface OpenbuyOptions {
 }
 
 export interface EvaluateOptions {
-  /** Default: from the path (`…/checkout` → checkout, `…/cart` → cart, otherwise browse). */
+  /**
+   * Default: checkout when `amount` is passed. Otherwise from the path
+   * (`…/checkout` → checkout, `…/cart` → cart, anything else → browse).
+   */
   stage?: Stage;
   /**
-   * Price in minor units. Required at the checkout stage. Always pass the
-   * store's own price: never an amount taken from the agent's request.
+   * Price in minor units. Required at the checkout stage, and passing it makes
+   * the request a checkout. Always pass the store's own price: never an
+   * amount taken from the agent's request.
    */
   amount?: number;
   currency?: string;
@@ -314,10 +318,14 @@ export function createOpenbuy(options: OpenbuyOptions): Openbuy {
     if (account) currentPolicy = (await account.policy()) ?? currentPolicy;
     const policy = currentPolicy; // one policy for the whole evaluation, even if it is replaced meanwhile
     const nowMs = now();
-    const stage = evaluateOptions.stage ?? detectStage(request.url);
     const amount = evaluateOptions.amount;
+    // An amount means money is about to move, so the limits must run, wherever the handler is mounted.
+    const stage = evaluateOptions.stage ?? (amount === undefined ? detectStage(request.url) : 'checkout');
     if (stage === 'checkout' && (amount === undefined || !Number.isSafeInteger(amount) || amount < 0)) {
       throw new TypeError('evaluate: `amount` (integer, minor units) is required at the checkout stage');
+    }
+    if (stage !== 'checkout' && amount !== undefined) {
+      throw new TypeError(`evaluate: \`amount\` is only checked at the checkout stage, not ${stage}`);
     }
     const currency = (evaluateOptions.currency ?? defaultCurrency).toUpperCase();
     const ipHash = evaluateOptions.ip === undefined ? undefined : await sha256(`${ipHashSalt}|${evaluateOptions.ip}`);
