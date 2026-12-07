@@ -18,7 +18,7 @@ import {
   type ReviewSignals,
   type ReviewVerdict,
 } from '../src/index.ts';
-import { createTestAgent } from '../src/testing.ts';
+import { createTestAgent, directoryFetch } from '../src/testing.ts';
 
 const summary = (d: Decision) => (d.outcome === 'reject' ? `${d.status} ${d.code}` : d.outcome);
 const checkout = (body: unknown = {}) =>
@@ -435,5 +435,43 @@ describe('stage detection', () => {
     expect(detectStage('https://store.test/api/checkout')).toBe('checkout');
     expect(detectStage('https://store.test/cart')).toBe('cart');
     expect(detectStage('https://store.test/products')).toBe('browse');
+  });
+});
+
+describe('the stage when evaluate() gets no stage', () => {
+  // The quickstart handler mounted somewhere other than /checkout.
+  const pay = (path: string) => new Request(`https://store.test${path}`, { method: 'POST' });
+
+  async function setup() {
+    const agent = await createTestAgent({ origin: 'https://agent.test' });
+    const openbuy = createOpenbuy({ merchant: 'T', trustedAgents: [agent.trusted()], fetch: directoryFetch(agent) });
+    return { openbuy, agent };
+  }
+
+  it('an amount makes the request a checkout, whatever the path', async () => {
+    const { openbuy } = await setup();
+    for (const path of ['/api/pay', '/api/orders', '/checkout']) {
+      const decision = await openbuy.evaluate(pay(path), { amount: 60_000 });
+      expect(decision.intent.stage).toBe('checkout');
+      expect(summary(decision)).toBe('403 over_limit');
+    }
+  });
+
+  it('a bad signature with an amount is rejected, not let through as browsing', async () => {
+    const { openbuy, agent } = await setup();
+    const signed = await agent.sign(pay('/api/pay'), { now: Date.now() - 10 * 60_000, expiresIn: 60 });
+    expect(summary(await openbuy.evaluate(signed, { amount: 60_000 }))).toBe('401 invalid_signature');
+  });
+
+  it('without an amount, the path still decides', async () => {
+    const { openbuy } = await setup();
+    expect((await openbuy.evaluate(pay('/api/pay'))).intent.stage).toBe('browse');
+    expect((await openbuy.evaluate(pay('/cart'))).intent.stage).toBe('cart');
+  });
+
+  it('an amount at the browse or cart stage is a mistake in the code, so it throws', async () => {
+    const { openbuy } = await setup();
+    await expect(openbuy.evaluate(pay('/cart'), { stage: 'cart', amount: 60_000 })).rejects.toThrow(TypeError);
+    await expect(openbuy.evaluate(pay('/api/pay'), { stage: 'browse', amount: 1 })).rejects.toThrow(TypeError);
   });
 });

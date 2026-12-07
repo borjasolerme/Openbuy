@@ -7,6 +7,22 @@ version may include breaking changes.
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-07
+
+### Fixed
+
+- `evaluate()` with an `amount` and no `stage` is now a checkout, whatever the
+  path. Before, a handler mounted at a path without `checkout` in it (such as
+  `/api/pay`) got the browse stage, so the limits and the bad-signature check
+  were skipped and the request was allowed. Reported by Pico
+  ([piiiico/awesome-agent-identity#10](https://github.com/piiiico/awesome-agent-identity/pull/10)).
+
+### Changed
+
+- `evaluate()` throws a `TypeError` for an `amount` with `stage: 'browse'` or
+  `'cart'`, which never checked it.
+- README: how the stage is decided.
+
 ## 0.1.1 - 2026-12-06
 
 ### Changed
