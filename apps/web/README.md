@@ -76,9 +76,12 @@ safely.
 
 - A new account must confirm its email from a link (valid 1 hour) before it
   can log in. Logging in with an unconfirmed address sends a fresh link.
-  Emails go through Resend (`src/lib/email.ts`, `RESEND_API_KEY`), from
-  `no-reply@openbuy.dev`; without a key in development they are printed to
-  the server console.
+  Emails go through Resend (`src/lib/email.ts`, `RESEND_API_KEY`), or through
+  Cloudflare Email Sending with `MAILER_PROVIDER=cloudflare`
+  (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN`), from
+  `no-reply@openbuy.dev`. Only the chosen provider sends: a failure is not
+  retried through the other. Without credentials in development the emails
+  are printed to the server console.
 - A forgotten password is reset from an emailed link that works once, for 1
   hour, and logs out every other session. The form answers the same whether
   or not the address has an account. Changing the password in Settings also

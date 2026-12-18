@@ -3,14 +3,14 @@ import { betterAuth } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 import { haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { pool } from './db';
-import { sendEmail } from './email';
+import { passwordResetEmail, sendEmail, verificationEmail } from './email';
 import { MIN_PASSWORD_LENGTH } from './password';
 
 /**
  * Sign-up and login (Better Auth), with users and sessions in Postgres.
  *
  * - Email: a new account must confirm its address from a link (valid 1 hour)
- *   before it can log in. Sent through Resend (lib/email.ts).
+ *   before it can log in. Sent through Resend or Cloudflare (lib/email.ts).
  * - Passwords: hashed with scrypt; 8 to 128 characters, and refused when they
  *   appear in a known breach (Have I Been Pwned, which only ever gets the
  *   first 5 characters of the password's SHA-1 hash). A forgotten password is
@@ -48,13 +48,7 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     // Returned, not awaited: Better Auth hands it to `backgroundTasks`, so the
     // response time does not tell whether the address has an account.
-    sendResetPassword: ({ user, url }) =>
-      sendEmail({
-        to: user.email,
-        subject: 'Reset your Openbuy password',
-        text: `Someone asked to reset the password of your Openbuy account (${user.email}).\n\nThe link works once, for 1 hour. If it wasn't you, ignore this email: your password stays the same.`,
-        action: { label: 'Choose a new password', url },
-      }),
+    sendResetPassword: ({ user, url }) => sendEmail(passwordResetEmail(user.email, url)),
   },
   emailVerification: {
     sendOnSignUp: true,
@@ -62,13 +56,7 @@ export const auth = betterAuth({
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
     expiresIn: ONE_HOUR,
-    sendVerificationEmail: ({ user, url }) =>
-      sendEmail({
-        to: user.email,
-        subject: 'Confirm your email for Openbuy',
-        text: `Confirm that ${user.email} is yours to finish creating your Openbuy account.\n\nThe link works for 1 hour. If you didn't sign up, ignore this email.`,
-        action: { label: 'Confirm my email', url },
-      }),
+    sendVerificationEmail: ({ user, url }) => sendEmail(verificationEmail(user.email, url)),
   },
   session: {
     expiresIn: 60 * 60 * 24 * 7,
