@@ -80,9 +80,11 @@ safely.
   Cloudflare Email Sending with `MAILER_PROVIDER=cloudflare`
   (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN`), from
   `no-reply@openbuy.dev`. Only the chosen provider sends: a failure is not
-  retried through the other. Cloudflare sends at most 20 emails a day (UTC,
-  counted in `openbuy_rate_limit`, since its quota is shared with other
-  apps); past that, or if the count can't be read, emails go through Resend.
+  retried through the other. The Cloudflare account's quota is shared with
+  other apps, so each Cloudflare email first takes one of Openbuy's 20 a day
+  (UTC, counted in `openbuy_rate_limit`) and then one from the account's
+  shared ledger (`MAIL_QUOTA_URL`, `MAIL_QUOTA_TOKEN`). If either says no, or
+  can't be reached, the email goes through Resend.
   Without credentials in development the emails are printed to the server
   console.
 - A forgotten password is reset from an emailed link that works once, for 1

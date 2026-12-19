@@ -3,7 +3,7 @@ import { betterAuth } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 import { haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { pool } from './db';
-import { type Email, passwordResetEmail, type ReserveSend, sendEmail, verificationEmail } from './email';
+import { type Email, passwordResetEmail, type ReserveSend, reserveOnLedger, sendEmail, verificationEmail } from './email';
 import { MIN_PASSWORD_LENGTH } from './password';
 
 /**
@@ -35,9 +35,10 @@ const onVercel = Boolean(process.env.VERCEL);
 const ONE_HOUR = 60 * 60;
 
 /**
- * One of today's (UTC) Cloudflare sends, counted in openbuy_rate_limit.
- * Atomic: the row only grows while under the limit, so two servers can't
- * both take the last one.
+ * One of Openbuy's Cloudflare sends today (UTC), counted in
+ * openbuy_rate_limit, then one from the account's shared ledger. Atomic: the
+ * row only grows while under the limit, so two servers can't both take the
+ * last one.
  */
 const reserveCloudflareSend: ReserveSend = async (limit) => {
   const key = `email:cloudflare:${new Date().toISOString().slice(0, 10)}`;
@@ -47,7 +48,7 @@ const reserveCloudflareSend: ReserveSend = async (limit) => {
      returning count`,
     [key, limit],
   );
-  return rowCount === 1;
+  return rowCount === 1 && (await reserveOnLedger());
 };
 const send = async (email: Email) => {
   await sendEmail(email, reserveCloudflareSend);

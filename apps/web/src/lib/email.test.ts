@@ -7,6 +7,7 @@ import {
   parseFrom,
   passwordResetEmail,
   type ReserveSend,
+  reserveOnLedger,
   sendEmail,
   verificationEmail,
 } from './email.ts';
@@ -18,6 +19,8 @@ const MAIL_ENV = [
   'CLOUDFLARE_EMAIL_API_TOKEN',
   'EMAIL_FROM',
   'NODE_ENV',
+  'MAIL_QUOTA_URL',
+  'MAIL_QUOTA_TOKEN',
 ] as const;
 // Next types NODE_ENV as read-only; the tests need to set it.
 const env = process.env as Record<string, string | undefined>;
@@ -301,6 +304,51 @@ describe('daily Cloudflare limit', () => {
     let asked = 0;
     assert.equal(await sendEmail(verificationEmail('ada@example.com', LINK), async () => ++asked > 0), 'resend');
     assert.equal(asked, 0);
+  });
+});
+
+describe('shared quota ledger', () => {
+  const LEDGER = { MAIL_QUOTA_URL: 'https://tfai-mail-quota.example.workers.dev/', MAIL_QUOTA_TOKEN: 'mq_1' };
+  const stub = (respond: () => Response | Promise<Response>) => {
+    const calls: Call[] = [];
+    mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      calls.push({ url, init, body: JSON.parse(String(init.body)) });
+      return respond();
+    });
+    return calls;
+  };
+
+  it('reserves one email for openbuy', async () => {
+    const calls = stub(() => Response.json({ reserved: true, used: 12, cap: 2000, window_days: 31 }));
+    assert.equal(await reserveOnLedger(LEDGER), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://tfai-mail-quota.example.workers.dev/reserve');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(header(calls[0], 'authorization'), 'Bearer mq_1');
+    assert.deepEqual(calls[0].body, { app: 'openbuy' });
+    assert.ok(calls[0].init.signal instanceof AbortSignal);
+  });
+
+  for (const [name, respond] of [
+    ['the cap is reached', () => Response.json({ reserved: false, used: 2000, cap: 2000 })],
+    ['the token is refused', () => Response.json({ error: 'unauthorized' }, { status: 401 })],
+    ['a 201 says reserved', () => Response.json({ reserved: true }, { status: 201 })],
+    ['reserved is not exactly true', () => Response.json({ reserved: 'true' })],
+    ['the body is not JSON', () => new Response('ok')],
+    ['the network fails', () => Promise.reject(new TypeError('fetch failed'))],
+  ] as [string, () => Response | Promise<Response>][]) {
+    it(`reserves nothing when ${name}`, async () => {
+      const calls = stub(respond);
+      assert.equal(await reserveOnLedger(LEDGER), false);
+      assert.equal(calls.length, 1, 'never retried');
+    });
+  }
+
+  it('reserves nothing, without a request, when not configured', async () => {
+    const calls = stub(() => Response.json({ reserved: true }));
+    assert.equal(await reserveOnLedger({ MAIL_QUOTA_URL: LEDGER.MAIL_QUOTA_URL }), false);
+    assert.equal(await reserveOnLedger({ MAIL_QUOTA_TOKEN: 'mq_1' }), false);
+    assert.equal(calls.length, 0);
   });
 });
 

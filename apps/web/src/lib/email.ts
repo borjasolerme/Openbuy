@@ -15,9 +15,10 @@
  * Daily limit: the Cloudflare account and its free quota are shared with
  * other apps, so Openbuy sends at most CLOUDFLARE_DAILY_LIMIT emails a day
  * (UTC) through it. Each Cloudflare email first reserves one of them with the
- * caller's `reserve` (a database counter, see auth.ts). Over the limit, or when
- * the reservation can't be made, the email goes through Resend instead, before
- * Cloudflare is called, so it is still sent only once.
+ * caller's `reserve` (a database counter, then the account's shared ledger:
+ * see auth.ts and reserveOnLedger). Over the limit, or when the reservation
+ * can't be made, the email goes through Resend instead, before Cloudflare is
+ * called, so it is still sent only once.
  *
  * Without credentials in development, the email is printed to the server
  * console instead, so sign-up works locally. In production it is an error.
@@ -178,6 +179,35 @@ async function sendWithCloudflare(email: Email, m: Extract<Mailer, { provider: '
   // Accepted, but not going out: the address bounced before or is suppressed.
   if (result.permanent_bounces?.length || result.suppressed_recipients?.length) {
     throw new Error('Cloudflare will not deliver to this address (bounced or suppressed)');
+  }
+}
+
+/** Longest wait for the shared ledger before the email goes through Resend. */
+const LEDGER_TIMEOUT_MS = 3_000;
+
+/**
+ * One email from the Cloudflare account's shared monthly quota, kept by the
+ * tfai-mail-quota worker that every app on the account reserves from
+ * (MAIL_QUOTA_URL, MAIL_QUOTA_TOKEN). True only on HTTP 200 with
+ * `reserved: true`; anything else, including no answer within 3 s or no
+ * configuration, is false. A reservation is never retried or given back.
+ */
+export async function reserveOnLedger(env: Env = process.env): Promise<boolean> {
+  const url = env.MAIL_QUOTA_URL?.trim().replace(/\/+$/, '');
+  const token = env.MAIL_QUOTA_TOKEN?.trim();
+  if (!url || !token) return false;
+  try {
+    const response = await fetch(`${url}/reserve`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ app: 'openbuy' }),
+      signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS),
+    });
+    if (response.status !== 200) return false;
+    const body = (await response.json()) as { reserved?: unknown } | null;
+    return body?.reserved === true;
+  } catch {
+    return false;
   }
 }
 
