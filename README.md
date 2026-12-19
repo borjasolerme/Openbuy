@@ -83,6 +83,7 @@ npm run dev                           # http://localhost:3000
 | `RESEND_API_KEY` | Verification and password-reset emails (optional locally: they are printed to the console) | [resend.com](https://resend.com/api-keys) |
 | `MAILER_PROVIDER` | `cloudflare` to send those emails through Cloudflare instead of Resend, up to 20 a day; the rest still go through Resend (optional) | |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN` | Only with `MAILER_PROVIDER=cloudflare`: the account and a token with Email Sending Write | [dash.cloudflare.com](https://dash.cloudflare.com/profile/api-tokens) |
+| `MAIL_QUOTA_URL`, `MAIL_QUOTA_TOKEN` | Only with `MAILER_PROVIDER=cloudflare`: the shared ledger every app on the Cloudflare account reserves from. Without them, Resend sends | |
 | `OPENROUTER_API_KEY` | The decision model (optional) | [openrouter.ai](https://openrouter.ai/keys) |
 
 Other commands: `npm test` (SDK and email tests), `npm run typecheck`, `npm run lint`, `npm run build`.
