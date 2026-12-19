@@ -1,17 +1,28 @@
 /**
- * Transactional email through Resend (https://resend.com/docs/api-reference/emails/send-email):
- * email verification and password reset. Needs RESEND_API_KEY, and EMAIL_FROM
- * on a domain verified in Resend (default "Openbuy <no-reply@openbuy.dev>").
+ * Transactional email: email verification and password reset.
  *
- * Without a key in development, the email is printed to the server console
- * instead, so sign-up works locally. In production a missing key is an error.
+ * One provider sends each email, chosen by MAILER_PROVIDER:
+ * - `resend` (default): Resend (https://resend.com/docs/api-reference/emails/send-email).
+ *   Needs RESEND_API_KEY.
+ * - `cloudflare`: Cloudflare Email Sending's REST API
+ *   (https://developers.cloudflare.com/email-service/api/send-emails/rest-api/).
+ *   Needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_EMAIL_API_TOKEN (a token with
+ *   "Email Sending Write").
+ * EMAIL_FROM must be on a domain the chosen provider has verified (default
+ * "Openbuy <no-reply@openbuy.dev>"). A failed send throws; it never retries
+ * with the other provider, so nobody gets the same email twice.
  *
- * Relative imports only: the migration script loads auth.ts, which imports this.
+ * Without credentials in development, the email is printed to the server
+ * console instead, so sign-up works locally. In production it is an error.
+ *
+ * Relative imports only, and no TypeScript-only syntax: the migration script
+ * loads auth.ts, which imports this, and the tests run it with plain Node.
  */
 
-const FROM = process.env.EMAIL_FROM || 'Openbuy <no-reply@openbuy.dev>';
+const DEFAULT_FROM = 'Openbuy <no-reply@openbuy.dev>';
+const TIMEOUT_MS = 10_000;
 
-interface Email {
+export interface Email {
   to: string;
   subject: string;
   /** Plain text. The HTML version is built from it. */
@@ -20,10 +31,32 @@ interface Email {
   action?: { label: string; url: string };
 }
 
+type Env = Record<string, string | undefined>;
+
+export type Mailer =
+  | { provider: 'resend'; apiKey: string; from: string }
+  | { provider: 'cloudflare'; accountId: string; apiToken: string; from: string }
+  /** No credentials outside production: print instead of sending. */
+  | { provider: 'console'; missing: string };
+
+export const verificationEmail = (to: string, url: string): Email => ({
+  to,
+  subject: 'Confirm your email for Openbuy',
+  text: `Confirm that ${to} is yours to finish creating your Openbuy account.\n\nThe link works for 1 hour. If you didn't sign up, ignore this email.`,
+  action: { label: 'Confirm my email', url },
+});
+
+export const passwordResetEmail = (to: string, url: string): Email => ({
+  to,
+  subject: 'Reset your Openbuy password',
+  text: `Someone asked to reset the password of your Openbuy account (${to}).\n\nThe link works once, for 1 hour. If it wasn't you, ignore this email: your password stays the same.`,
+  action: { label: 'Choose a new password', url },
+});
+
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-function html({ text, action }: Email): string {
+export function html({ text, action }: Email): string {
   const paragraphs = text
     .split('\n\n')
     .map((p) => `<p style="margin:0 0 16px">${escapeHtml(p).replaceAll('\n', '<br>')}</p>`)
@@ -34,25 +67,110 @@ function html({ text, action }: Email): string {
   return `<!doctype html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#0a0a0a;max-width:520px;margin:0 auto;padding:24px">${paragraphs}${button}<p style="margin:32px 0 0;color:#7d8187;font-size:13px">Openbuy · openbuy.dev</p></body></html>`;
 }
 
-export async function sendEmail(email: Email): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    if (process.env.NODE_ENV === 'production') throw new Error('RESEND_API_KEY is not set: email cannot be sent');
-    console.info(`[email, not sent: no RESEND_API_KEY] to ${email.to}: ${email.subject}\n${email.text}${email.action ? `\n${email.action.url}` : ''}`);
-    return;
+export const plainText = ({ text, action }: Email) => (action ? `${text}\n\n${action.label}: ${action.url}` : text);
+
+/** Which provider sends, from the environment. Throws on a setup that can't be right. */
+export function mailer(env: Env = process.env): Mailer {
+  const provider = (env.MAILER_PROVIDER?.trim() || 'resend').toLowerCase();
+  const from = env.EMAIL_FROM?.trim() || DEFAULT_FROM;
+  const production = env.NODE_ENV === 'production';
+
+  if (provider === 'resend') {
+    const apiKey = env.RESEND_API_KEY?.trim();
+    if (apiKey) return { provider, apiKey, from };
+    if (production) throw new Error('RESEND_API_KEY is not set: email cannot be sent');
+    return { provider: 'console', missing: 'RESEND_API_KEY' };
   }
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      from: FROM,
-      to: [email.to],
-      subject: email.subject,
-      text: email.action ? `${email.text}\n\n${email.action.label}: ${email.action.url}` : email.text,
-      html: html(email),
-    }),
-    signal: AbortSignal.timeout(10_000),
+
+  if (provider === 'cloudflare') {
+    const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
+    const apiToken = env.CLOUDFLARE_EMAIL_API_TOKEN?.trim();
+    if (accountId && apiToken) return { provider, accountId, apiToken, from };
+    // One of the two set means a half-finished setup: say so even in development.
+    if (production || accountId || apiToken) {
+      const missing = [!accountId && 'CLOUDFLARE_ACCOUNT_ID', !apiToken && 'CLOUDFLARE_EMAIL_API_TOKEN'].filter(Boolean);
+      throw new Error(`${missing.join(' and ')} not set: email cannot be sent through Cloudflare`);
+    }
+    return { provider: 'console', missing: 'CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_EMAIL_API_TOKEN' };
+  }
+
+  throw new Error(`MAILER_PROVIDER must be "resend" or "cloudflare", not "${provider}"`);
+}
+
+/** "Name <address>" or "address" → Cloudflare's { address, name }. */
+export function parseFrom(from: string): { address: string; name?: string } {
+  const match = /^\s*(.*?)\s*<([^<>\s]+)>\s*$/.exec(from);
+  if (!match) return { address: from.trim() };
+  const name = match[1].replace(/^"(.*)"$/, '$1');
+  return name ? { address: match[2], name } : { address: match[2] };
+}
+
+async function post(provider: string, url: string, token: string, body: unknown): Promise<Response> {
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (cause) {
+    throw new Error(`${provider} could not be reached to send the email`, { cause });
+  }
+}
+
+/** Cloudflare's error codes (e.g. 10204, sender not configured), never the messages: they may echo addresses. */
+async function cloudflareErrorCodes(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { errors?: { code?: unknown }[] };
+    const codes = (body.errors ?? []).map((e) => e.code).filter((c) => typeof c === 'number');
+    return codes.length ? `, code ${codes.join(', ')}` : '';
+  } catch {
+    return '';
+  }
+}
+
+async function sendWithResend(email: Email, m: Extract<Mailer, { provider: 'resend' }>) {
+  const response = await post('Resend', 'https://api.resend.com/emails', m.apiKey, {
+    from: m.from,
+    to: [email.to],
+    subject: email.subject,
+    text: plainText(email),
+    html: html(email),
   });
   // The response body may echo the recipient: log the status only.
   if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status})`);
+}
+
+async function sendWithCloudflare(email: Email, m: Extract<Mailer, { provider: 'cloudflare' }>) {
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(m.accountId)}/email/sending/send`;
+  const response = await post('Cloudflare', url, m.apiToken, {
+    from: parseFrom(m.from),
+    to: email.to,
+    subject: email.subject,
+    text: plainText(email),
+    html: html(email),
+  });
+  if (!response.ok) {
+    throw new Error(`Cloudflare refused the email (HTTP ${response.status}${await cloudflareErrorCodes(response)})`);
+  }
+  const body = (await response.json().catch(() => null)) as {
+    success?: boolean;
+    result?: { permanent_bounces?: string[]; suppressed_recipients?: string[] };
+  } | null;
+  if (body?.success !== true) throw new Error('Cloudflare did not accept the email');
+  const result = body.result ?? {};
+  // Accepted, but not going out: the address bounced before or is suppressed.
+  if (result.permanent_bounces?.length || result.suppressed_recipients?.length) {
+    throw new Error('Cloudflare will not deliver to this address (bounced or suppressed)');
+  }
+}
+
+export async function sendEmail(email: Email): Promise<void> {
+  const m = mailer();
+  if (m.provider === 'console') {
+    console.info(`[email, not sent: no ${m.missing}] to ${email.to}: ${email.subject}\n${plainText(email)}`);
+    return;
+  }
+  if (m.provider === 'cloudflare') await sendWithCloudflare(email, m);
+  else await sendWithResend(email, m);
 }

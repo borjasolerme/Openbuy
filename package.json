@@ -13,7 +13,7 @@
     "dev:sdk": "npm run dev -w @openbuy/merchant",
     "build": "npm run build:sdk && npm run build -w @openbuy/web",
     "build:sdk": "npm run build -w @openbuy/merchant",
-    "test": "npm test -w @openbuy/merchant",
+    "test": "npm test --workspaces --if-present",
     "lint": "npm run lint -w @openbuy/web",
     "db:migrate": "npm run db:migrate -w @openbuy/web",
     "typecheck": "npm run build:sdk && npm run typecheck --workspaces --if-present"

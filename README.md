@@ -81,9 +81,11 @@ npm run dev                           # http://localhost:3000
 | `BETTER_AUTH_SECRET` | Signing the login sessions | `openssl rand -base64 32` |
 | `BETTER_AUTH_URL` | The app's own address | `http://localhost:3000` locally |
 | `RESEND_API_KEY` | Verification and password-reset emails (optional locally: they are printed to the console) | [resend.com](https://resend.com/api-keys) |
+| `MAILER_PROVIDER` | `cloudflare` to send those emails through Cloudflare instead of Resend (optional) | |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN` | Only with `MAILER_PROVIDER=cloudflare`: the account and a token with Email Sending Write | [dash.cloudflare.com](https://dash.cloudflare.com/profile/api-tokens) |
 | `OPENROUTER_API_KEY` | The decision model (optional) | [openrouter.ai](https://openrouter.ai/keys) |
 
-Other commands: `npm test` (SDK tests), `npm run typecheck`, `npm run lint`, `npm run build`.
+Other commands: `npm test` (SDK and email tests), `npm run typecheck`, `npm run lint`, `npm run build`.
 
 ---
 
