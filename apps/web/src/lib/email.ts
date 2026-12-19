@@ -12,6 +12,13 @@
  * "Openbuy <no-reply@openbuy.dev>"). A failed send throws; it never retries
  * with the other provider, so nobody gets the same email twice.
  *
+ * Daily limit: the Cloudflare account and its free quota are shared with
+ * other apps, so Openbuy sends at most CLOUDFLARE_DAILY_LIMIT emails a day
+ * (UTC) through it. Each Cloudflare email first reserves one of them with the
+ * caller's `reserve` (a database counter, see auth.ts). Over the limit, or when
+ * the reservation can't be made, the email goes through Resend instead, before
+ * Cloudflare is called, so it is still sent only once.
+ *
  * Without credentials in development, the email is printed to the server
  * console instead, so sign-up works locally. In production it is an error.
  *
@@ -21,6 +28,13 @@
 
 const DEFAULT_FROM = 'Openbuy <no-reply@openbuy.dev>';
 const TIMEOUT_MS = 10_000;
+/** Openbuy's share of the Cloudflare account's daily quota. */
+export const CLOUDFLARE_DAILY_LIMIT = 20;
+
+/** Reserves one of today's `limit` Cloudflare sends. True when it got one. */
+export type ReserveSend = (limit: number) => Promise<boolean>;
+
+export type SentBy = 'resend' | 'cloudflare' | 'console';
 
 export interface Email {
   to: string;
@@ -69,25 +83,27 @@ export function html({ text, action }: Email): string {
 
 export const plainText = ({ text, action }: Email) => (action ? `${text}\n\n${action.label}: ${action.url}` : text);
 
+/** Resend, or the console in development without its key. */
+function resendMailer(env: Env, from: string): Exclude<Mailer, { provider: 'cloudflare' }> {
+  const apiKey = env.RESEND_API_KEY?.trim();
+  if (apiKey) return { provider: 'resend', apiKey, from };
+  if (env.NODE_ENV === 'production') throw new Error('RESEND_API_KEY is not set: email cannot be sent');
+  return { provider: 'console', missing: 'RESEND_API_KEY' };
+}
+
 /** Which provider sends, from the environment. Throws on a setup that can't be right. */
 export function mailer(env: Env = process.env): Mailer {
   const provider = (env.MAILER_PROVIDER?.trim() || 'resend').toLowerCase();
   const from = env.EMAIL_FROM?.trim() || DEFAULT_FROM;
-  const production = env.NODE_ENV === 'production';
 
-  if (provider === 'resend') {
-    const apiKey = env.RESEND_API_KEY?.trim();
-    if (apiKey) return { provider, apiKey, from };
-    if (production) throw new Error('RESEND_API_KEY is not set: email cannot be sent');
-    return { provider: 'console', missing: 'RESEND_API_KEY' };
-  }
+  if (provider === 'resend') return resendMailer(env, from);
 
   if (provider === 'cloudflare') {
     const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
     const apiToken = env.CLOUDFLARE_EMAIL_API_TOKEN?.trim();
     if (accountId && apiToken) return { provider, accountId, apiToken, from };
     // One of the two set means a half-finished setup: say so even in development.
-    if (production || accountId || apiToken) {
+    if (env.NODE_ENV === 'production' || accountId || apiToken) {
       const missing = [!accountId && 'CLOUDFLARE_ACCOUNT_ID', !apiToken && 'CLOUDFLARE_EMAIL_API_TOKEN'].filter(Boolean);
       throw new Error(`${missing.join(' and ')} not set: email cannot be sent through Cloudflare`);
     }
@@ -165,12 +181,38 @@ async function sendWithCloudflare(email: Email, m: Extract<Mailer, { provider: '
   }
 }
 
-export async function sendEmail(email: Email): Promise<void> {
+/** Today's Cloudflare send, if one is left; false when the counter can't be reached. */
+async function reserved(reserve: ReserveSend | undefined): Promise<boolean> {
+  if (!reserve) return false;
+  try {
+    return await reserve(CLOUDFLARE_DAILY_LIMIT);
+  } catch (error) {
+    console.warn(`[email] Cloudflare daily count unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
+/** Sends one email and says which provider took it. */
+export async function sendEmail(email: Email, reserve?: ReserveSend): Promise<SentBy> {
   const m = mailer();
+  if (m.provider === 'cloudflare') {
+    if (await reserved(reserve)) {
+      await sendWithCloudflare(email, m);
+      console.info('[email] sent through cloudflare');
+      return 'cloudflare';
+    }
+    console.info(`[email] over the Cloudflare daily limit (${CLOUDFLARE_DAILY_LIMIT}) or count unknown: using Resend`);
+    return sendDefault(email, resendMailer(process.env, m.from));
+  }
+  return sendDefault(email, m);
+}
+
+async function sendDefault(email: Email, m: Exclude<Mailer, { provider: 'cloudflare' }>): Promise<SentBy> {
   if (m.provider === 'console') {
     console.info(`[email, not sent: no ${m.missing}] to ${email.to}: ${email.subject}\n${plainText(email)}`);
-    return;
+    return 'console';
   }
-  if (m.provider === 'cloudflare') await sendWithCloudflare(email, m);
-  else await sendWithResend(email, m);
+  await sendWithResend(email, m);
+  console.info('[email] sent through resend');
+  return 'resend';
 }

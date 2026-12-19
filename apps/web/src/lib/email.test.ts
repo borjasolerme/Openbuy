@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
-import { html, mailer, parseFrom, passwordResetEmail, sendEmail, verificationEmail } from './email.ts';
+import {
+  CLOUDFLARE_DAILY_LIMIT,
+  html,
+  mailer,
+  parseFrom,
+  passwordResetEmail,
+  type ReserveSend,
+  sendEmail,
+  verificationEmail,
+} from './email.ts';
 
 const MAIL_ENV = [
   'MAILER_PROVIDER',
@@ -38,6 +47,9 @@ function stubFetch(respond: () => Response | Promise<Response>) {
 }
 
 const header = (call: Call, name: string) => new Headers(call.init.headers).get(name);
+
+/** A daily Cloudflare send is always left. */
+const allow: ReserveSend = async () => true;
 
 function setEnv(values: Partial<Record<(typeof MAIL_ENV)[number], string>>) {
   for (const k of MAIL_ENV) delete process.env[k];
@@ -138,7 +150,7 @@ describe('sending with Cloudflare', () => {
 
   it('sends the verification email once, to Cloudflare only', async () => {
     const calls = stubFetch(() => cloudflareOk());
-    await sendEmail(verificationEmail('ada@example.com', LINK));
+    await sendEmail(verificationEmail('ada@example.com', LINK), allow);
     assert.equal(calls.length, 1);
     const [call] = calls;
     assert.equal(call.url, CF_URL);
@@ -157,7 +169,7 @@ describe('sending with Cloudflare', () => {
   it('sends the password reset email', async () => {
     const calls = stubFetch(() => cloudflareOk());
     const resetLink = 'https://openbuy.dev/reset-password?token=xyz';
-    await sendEmail(passwordResetEmail('ada@example.com', resetLink));
+    await sendEmail(passwordResetEmail('ada@example.com', resetLink), allow);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].body.subject, 'Reset your Openbuy password');
     assert.match(String(calls[0].body.text), /\(ada@example\.com\)/);
@@ -172,7 +184,7 @@ describe('sending with Cloudflare', () => {
         { status: 403 },
       ),
     );
-    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK)), {
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), allow), {
       message: 'Cloudflare refused the email (HTTP 403, code 10204)',
     });
     assert.equal(calls.length, 1, 'no retry and no fallback to Resend');
@@ -180,34 +192,34 @@ describe('sending with Cloudflare', () => {
 
   it('throws on a refusal whose body is not JSON', async () => {
     stubFetch(() => new Response('<html>Bad gateway</html>', { status: 502 }));
-    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK)), {
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), allow), {
       message: 'Cloudflare refused the email (HTTP 502)',
     });
   });
 
   it('throws when a 200 says success: false', async () => {
     stubFetch(() => Response.json({ success: false, errors: [], messages: [], result: null }));
-    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK)), { message: 'Cloudflare did not accept the email' });
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), allow), { message: 'Cloudflare did not accept the email' });
   });
 
   it('throws when the address bounced or is suppressed', async () => {
     stubFetch(() => cloudflareOk({ delivered: [], permanent_bounces: ['ada@example.com'] }));
-    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK)), /will not deliver to this address/);
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), allow), /will not deliver to this address/);
     mock.restoreAll();
     stubFetch(() => cloudflareOk({ delivered: [], suppressed_recipients: ['ada@example.com'] }));
-    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK)), /will not deliver to this address/);
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), allow), /will not deliver to this address/);
   });
 
   it('accepts a queued email', async () => {
     stubFetch(() => cloudflareOk({ delivered: [], queued: ['ada@example.com'] }));
-    await sendEmail(verificationEmail('ada@example.com', LINK));
+    await sendEmail(verificationEmail('ada@example.com', LINK), allow);
   });
 
   it('names the provider when the network fails, without falling back', async () => {
     const calls = stubFetch(() => {
       throw new TypeError('fetch failed');
     });
-    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK)), (error: Error) => {
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), allow), (error: Error) => {
       assert.equal(error.message, 'Cloudflare could not be reached to send the email');
       assert.equal((error.cause as Error).message, 'fetch failed');
       return true;
@@ -218,7 +230,7 @@ describe('sending with Cloudflare', () => {
   it('keeps a strange account ID inside the path', async () => {
     process.env.CLOUDFLARE_ACCOUNT_ID = '../../zones?x=1';
     const calls = stubFetch(() => cloudflareOk());
-    await sendEmail(verificationEmail('ada@example.com', LINK));
+    await sendEmail(verificationEmail('ada@example.com', LINK), allow);
     assert.equal(calls[0].url, 'https://api.cloudflare.com/client/v4/accounts/..%2F..%2Fzones%3Fx%3D1/email/sending/send');
   });
 
@@ -226,7 +238,7 @@ describe('sending with Cloudflare', () => {
     setEnv({ MAILER_PROVIDER: 'cloudflare' });
     const calls = stubFetch(() => cloudflareOk());
     const info = mock.method(console, 'info', () => {});
-    await sendEmail(passwordResetEmail('ada@example.com', 'https://openbuy.dev/reset-password?token=xyz'));
+    await sendEmail(passwordResetEmail('ada@example.com', 'https://openbuy.dev/reset-password?token=xyz'), allow);
     assert.equal(calls.length, 0);
     assert.equal(info.mock.callCount(), 1);
     assert.match(String(info.mock.calls[0].arguments[0]), /not sent: no CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_EMAIL_API_TOKEN/);
@@ -235,8 +247,60 @@ describe('sending with Cloudflare', () => {
   it('sends nothing in production without credentials', async () => {
     setEnv({ MAILER_PROVIDER: 'cloudflare', NODE_ENV: 'production', RESEND_API_KEY: 're_1' });
     const calls = stubFetch(() => cloudflareOk());
-    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK)), /not set/);
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), allow), /not set/);
     assert.equal(calls.length, 0);
+  });
+});
+
+describe('daily Cloudflare limit', () => {
+  beforeEach(() =>
+    setEnv({ MAILER_PROVIDER: 'cloudflare', CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_EMAIL_API_TOKEN: 'cf_1', RESEND_API_KEY: 're_1' }),
+  );
+
+  it('asks for one of the 20 daily sends before calling Cloudflare', async () => {
+    assert.equal(CLOUDFLARE_DAILY_LIMIT, 20);
+    const asked: number[] = [];
+    const calls = stubFetch(() => cloudflareOk());
+    const sentBy = await sendEmail(verificationEmail('ada@example.com', LINK), async (limit) => {
+      asked.push(limit);
+      assert.equal(calls.length, 0, 'reserved before sending');
+      return true;
+    });
+    assert.deepEqual(asked, [20]);
+    assert.equal(sentBy, 'cloudflare');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, CF_URL);
+  });
+
+  for (const [name, reserve] of [
+    ['over the limit', async () => false],
+    ['the count fails', async () => Promise.reject(new Error('relation "openbuy_rate_limit" does not exist'))],
+    ['nothing counts', undefined],
+  ] as [string, ReserveSend | undefined][]) {
+    it(`sends once through Resend when ${name}`, async () => {
+      mock.method(console, 'warn', () => {});
+      const calls = stubFetch(() => Response.json({ id: 'e1' }));
+      const sentBy = await sendEmail(passwordResetEmail('ada@example.com', 'https://openbuy.dev/reset-password?token=xyz'), reserve);
+      assert.equal(sentBy, 'resend');
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, 'https://api.resend.com/emails');
+      assert.equal(calls[0].body.subject, 'Reset your Openbuy password');
+    });
+  }
+
+  it('fails in production over the limit without a Resend key, sending nothing', async () => {
+    setEnv({ MAILER_PROVIDER: 'cloudflare', CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_EMAIL_API_TOKEN: 'cf_1', NODE_ENV: 'production' });
+    const calls = stubFetch(() => cloudflareOk());
+    await assert.rejects(sendEmail(verificationEmail('ada@example.com', LINK), async () => false), /RESEND_API_KEY is not set/);
+    assert.equal(calls.length, 0);
+  });
+
+  it('does not count Resend emails', async () => {
+    setEnv({ RESEND_API_KEY: 're_1', CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_EMAIL_API_TOKEN: 'cf_1' });
+    stubFetch(() => Response.json({ id: 'e1' }));
+    let asked = 0;
+    assert.equal(await sendEmail(verificationEmail('ada@example.com', LINK), async () => ++asked > 0), 'resend');
+    assert.equal(asked, 0);
   });
 });
 
