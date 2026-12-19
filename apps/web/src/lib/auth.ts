@@ -3,7 +3,7 @@ import { betterAuth } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 import { haveIBeenPwned, twoFactor } from 'better-auth/plugins';
 import { pool } from './db';
-import { passwordResetEmail, sendEmail, verificationEmail } from './email';
+import { type Email, passwordResetEmail, type ReserveSend, sendEmail, verificationEmail } from './email';
 import { MIN_PASSWORD_LENGTH } from './password';
 
 /**
@@ -34,6 +34,25 @@ const vercelOrigins = [process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL, pr
 const onVercel = Boolean(process.env.VERCEL);
 const ONE_HOUR = 60 * 60;
 
+/**
+ * One of today's (UTC) Cloudflare sends, counted in openbuy_rate_limit.
+ * Atomic: the row only grows while under the limit, so two servers can't
+ * both take the last one.
+ */
+const reserveCloudflareSend: ReserveSend = async (limit) => {
+  const key = `email:cloudflare:${new Date().toISOString().slice(0, 10)}`;
+  const { rowCount } = await pool.query(
+    `insert into openbuy_rate_limit as r (key, window_start, count) values ($1, now(), 1)
+     on conflict (key) do update set count = r.count + 1 where r.count < $2
+     returning count`,
+    [key, limit],
+  );
+  return rowCount === 1;
+};
+const send = async (email: Email) => {
+  await sendEmail(email, reserveCloudflareSend);
+};
+
 export const auth = betterAuth({
   appName: 'Openbuy',
   database: pool,
@@ -48,7 +67,7 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     // Returned, not awaited: Better Auth hands it to `backgroundTasks`, so the
     // response time does not tell whether the address has an account.
-    sendResetPassword: ({ user, url }) => sendEmail(passwordResetEmail(user.email, url)),
+    sendResetPassword: ({ user, url }) => send(passwordResetEmail(user.email, url)),
   },
   emailVerification: {
     sendOnSignUp: true,
@@ -56,7 +75,7 @@ export const auth = betterAuth({
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
     expiresIn: ONE_HOUR,
-    sendVerificationEmail: ({ user, url }) => sendEmail(verificationEmail(user.email, url)),
+    sendVerificationEmail: ({ user, url }) => send(verificationEmail(user.email, url)),
   },
   session: {
     expiresIn: 60 * 60 * 24 * 7,
